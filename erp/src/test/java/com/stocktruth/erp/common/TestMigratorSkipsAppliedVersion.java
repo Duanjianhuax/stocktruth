@@ -15,17 +15,21 @@ class TestMigratorSkipsAppliedVersion {
 
     @Test
     void skipsAppliedVersion() {
-        // 启动时已跑过一次；此时 schema_migrations 应有且只有 V001
+        // 启动时已跑过；此时 schema_migrations 应有且只有 V001 与 V002（P2 增量）
         Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM schema_migrations", Integer.class);
-        assertThat(count).isEqualTo(1);
-        String version = jdbc.queryForObject("SELECT version FROM schema_migrations", String.class);
-        assertThat(version).isEqualTo("V001__p1_init.sql");
+        assertThat(count).isEqualTo(2);
+        Integer v1 = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM schema_migrations WHERE version='V001__p1_init.sql'", Integer.class);
+        Integer v2 = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM schema_migrations WHERE version='V002__p2_purchase.sql'", Integer.class);
+        assertThat(v1).isEqualTo(1);
+        assertThat(v2).isEqualTo(1);
 
         // 再跑一次迁移：应完全跳过，DDL 执行数 = 0
         migrator.migrate();
         assertThat(migrator.getStatementsExecutedLastRun()).isZero();
 
         Integer countAfter = jdbc.queryForObject("SELECT COUNT(*) FROM schema_migrations", Integer.class);
-        assertThat(countAfter).isEqualTo(1);
+        assertThat(countAfter).isEqualTo(2);
     }
 }

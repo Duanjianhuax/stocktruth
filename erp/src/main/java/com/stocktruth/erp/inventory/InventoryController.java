@@ -1,8 +1,8 @@
 package com.stocktruth.erp.inventory;
 
-import com.stocktruth.erp.common.BizException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.stocktruth.erp.common.IdempotencyService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -17,14 +17,12 @@ public class InventoryController {
     private final IdempotencyService idempotency;
 
     @PostMapping("/inventory/opening")
-    public OpeningResult opening(@RequestHeader(value = "X-Idem-Key", required = false) String idemKey,
-                                 @RequestHeader(value = "X-Operator", required = false, defaultValue = "system") String operator,
-                                 @RequestBody OpeningReq req) {
-        if (idemKey == null || idemKey.isBlank()) {
-            throw new BizException("IDEM_KEY_REQUIRED", 400, "缺少 X-Idem-Key 头");
-        }
+    public JsonNode opening(@RequestHeader(value = "X-Idem-Key", required = false) String idemKey,
+                            @RequestHeader(value = "X-Operator", required = false, defaultValue = "system") String operator,
+                            @RequestBody OpeningReq req) {
         List<OpeningLine> lines = req.lines();
-        return idempotency.once("opening:" + idemKey, () -> service.opening(operator, lines));
+        return idempotency.execute("OPENING", idemKey, req,
+                () -> service.opening(operator, lines));
     }
 
     @GetMapping("/inventory")

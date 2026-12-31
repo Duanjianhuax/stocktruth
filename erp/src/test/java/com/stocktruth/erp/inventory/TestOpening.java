@@ -2,9 +2,11 @@ package com.stocktruth.erp.inventory;
 
 import com.stocktruth.erp.AbstractIntegrationTest;
 import com.stocktruth.erp.common.BizException;
+import com.stocktruth.erp.common.IdempotencyService;
 import com.stocktruth.erp.masterdata.Batch;
 import com.stocktruth.erp.masterdata.Sku;
 import com.stocktruth.erp.masterdata.Warehouse;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -24,6 +26,7 @@ class TestOpening extends AbstractIntegrationTest {
 
     @Autowired InventoryService service;
     @Autowired IdempotencyService idempotency;
+    @Autowired ObjectMapper objectMapper;
 
     @Test
     void opening_2sku_2wh_3batch_correctLedger() {
@@ -108,22 +111,28 @@ class TestOpening extends AbstractIntegrationTest {
     }
 
     @Test
-    void idempotent_sameKeySameBizNo() {
+    void idempotent_sameKeySameBizNo() throws Exception {
         Sku s1 = sku("S1"); Warehouse w1 = wh("W1"); Batch b1 = futureBatch(s1.getId(), "B1");
         List<OpeningLine> lines = List.of(
                 new OpeningLine(s1.getId(), w1.getId(), b1.getId(), "AVAILABLE", new BigDecimal("5"), BigDecimal.ZERO));
-        OpeningResult r1 = idempotency.once("idem-x", () -> service.opening("op", lines));
-        OpeningResult r2 = idempotency.once("idem-x", () -> service.opening("op", lines));
+        OpeningReq req = new OpeningReq(lines);
+        OpeningResult r1 = objectMapper.treeToValue(
+                idempotency.execute("OPENING", "idem-x", req, () -> service.opening("op", lines)), OpeningResult.class);
+        OpeningResult r2 = objectMapper.treeToValue(
+                idempotency.execute("OPENING", "idem-x", req, () -> service.opening("op", lines)), OpeningResult.class);
         assertThat(r1.bizNo()).isEqualTo(r2.bizNo());
         Integer led = jdbc.queryForObject("SELECT COUNT(*) FROM inventory_ledger", Integer.class);
         assertThat(led).isEqualTo(1);
     }
+
+    record OpeningReq(List<OpeningLine> lines) {}
 
     @Test
     void concurrentOpeningSameKey_10Threads() throws Exception {
         Sku s1 = sku("S1"); Warehouse w1 = wh("W1"); Batch b1 = futureBatch(s1.getId(), "B1");
         List<OpeningLine> lines = List.of(
                 new OpeningLine(s1.getId(), w1.getId(), b1.getId(), "AVAILABLE", new BigDecimal("7"), BigDecimal.ZERO));
+        OpeningReq req = new OpeningReq(lines);
 
         int n = 10;
         ExecutorService pool = Executors.newFixedThreadPool(n);
@@ -135,7 +144,9 @@ class TestOpening extends AbstractIntegrationTest {
             pool.submit(() -> {
                 try {
                     start.await();
-                    OpeningResult r = idempotency.once("same-key", () -> service.opening("op", lines));
+                    OpeningResult r = objectMapper.treeToValue(
+                            idempotency.execute("OPENING", "same-key", req,
+                                    () -> service.opening("op", lines)), OpeningResult.class);
                     bizNos.add(r.bizNo());
                 } catch (Throwable t) { errs.add(t); }
                 finally { done.countDown(); }
@@ -145,9 +156,11 @@ class TestOpening extends AbstractIntegrationTest {
         done.await(20, TimeUnit.SECONDS);
         pool.shutdownNow();
 
-        assertThat(errs).isEmpty();
+        assertThat(errs).as("并发同 key 不应出错: " + errs).isEmpty();
         assertThat(bizNos.stream().distinct().count()).isEqualTo(1);
         Integer led = jdbc.queryForObject("SELECT COUNT(*) FROM inventory_ledger", Integer.class);
         assertThat(led).as("只记一次账").isEqualTo(1);
+        Integer idem = jdbc.queryForObject("SELECT COUNT(*) FROM idempotency WHERE scope='OPENING' AND idem_key='same-key'", Integer.class);
+        assertThat(idem).as("幂等记录恰好一条").isEqualTo(1);
     }
 }

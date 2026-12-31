@@ -20,6 +20,9 @@ public abstract class AbstractIntegrationTest {
     @BeforeEach
     void cleanTables() {
         for (String t : new String[]{
+                "idempotency", "receipt_line", "receipt", "asn_line", "asn",
+                "purchase_order_line", "purchase_order",
+                "purchase_requisition_line", "purchase_requisition", "supplier",
                 "stocktake_line", "stocktake", "inventory_ledger", "inventory",
                 "batch", "sku", "warehouse", "doc_seq"}) {
             jdbc.execute("DELETE FROM " + t);
