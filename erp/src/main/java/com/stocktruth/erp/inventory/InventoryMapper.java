@@ -14,4 +14,12 @@ public interface InventoryMapper extends BaseMapper<Inventory> {
     int updateQtyOnHand(@Param("id") Long id,
                         @Param("qtyOnHand") java.math.BigDecimal qtyOnHand,
                         @Param("version") Integer version);
+
+    /** 同时更新数量与单位成本，带乐观锁 version 条件；P2 收货/质检过账用。 */
+    @Update("UPDATE inventory SET qty_on_hand=#{qtyOnHand}, unit_cost=#{unitCost}, version=version+1 " +
+            "WHERE id=#{id} AND version=#{version}")
+    int updateQtyAndCost(@Param("id") Long id,
+                         @Param("qtyOnHand") java.math.BigDecimal qtyOnHand,
+                         @Param("unitCost") java.math.BigDecimal unitCost,
+                         @Param("version") Integer version);
 }

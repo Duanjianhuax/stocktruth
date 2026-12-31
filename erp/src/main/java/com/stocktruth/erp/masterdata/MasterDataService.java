@@ -16,6 +16,7 @@ public class MasterDataService {
     private final WarehouseMapper warehouseMapper;
     private final SkuMapper skuMapper;
     private final BatchMapper batchMapper;
+    private final SupplierMapper supplierMapper;
 
     public List<Warehouse> listWarehouses() {
         return warehouseMapper.selectList(new QueryWrapper<Warehouse>().orderByAsc("id"));
@@ -118,5 +119,57 @@ public class MasterDataService {
             throw new BizException("DUPLICATE_CODE", 400, "该 SKU 下批次号已存在: " + batchNo);
         }
         return b;
+    }
+
+    // ---- 供应商（P2）----
+
+    public List<Supplier> listSuppliers(String keyword) {
+        QueryWrapper<Supplier> q = new QueryWrapper<>();
+        if (keyword != null && !keyword.isBlank()) {
+            q.and(w -> w.like("code", keyword).or().like("name", keyword));
+        }
+        q.orderByAsc("id");
+        return supplierMapper.selectList(q);
+    }
+
+    public Supplier createSupplier(String code, String name, String contact) {
+        Supplier s = new Supplier();
+        s.setCode(code);
+        s.setName(name);
+        s.setContact(contact);
+        s.setEnabled(1);
+        try {
+            supplierMapper.insert(s);
+        } catch (DuplicateKeyException e) {
+            throw new BizException("DUPLICATE_CODE", 400, "供应商编码已存在: " + code);
+        }
+        return s;
+    }
+
+    public Supplier requireSupplier(Long supplierId) {
+        if (supplierId == null) throw new BizException("SUPPLIER_NOT_FOUND", 404, "supplierId 为空");
+        Supplier s = supplierMapper.selectById(supplierId);
+        if (s == null) throw new BizException("SUPPLIER_NOT_FOUND", 404, "供应商不存在: " + supplierId);
+        return s;
+    }
+
+    /**
+     * 收货时按 {skuId, batchNo} 复用或新建批次：
+     * 已存在则校验 expiry_date 一致（否则 400 BATCH_EXPIRY_CONFLICT）；
+     * 不存在则建（效期须晚于生产日期，否则 400 BATCH_INVALID_PERIOD）。
+     */
+    public Batch findOrCreateBatch(Long skuId, String batchNo, LocalDate productionDate, LocalDate expiryDate) {
+        requireSku(skuId);
+        Batch existing = batchMapper.selectOne(new QueryWrapper<Batch>()
+                .eq("sku_id", skuId).eq("batch_no", batchNo));
+        if (existing != null) {
+            if (!existing.getExpiryDate().equals(expiryDate)) {
+                throw new BizException("BATCH_EXPIRY_CONFLICT", 400,
+                        "已存在同名批次但效期不一致: batchNo=" + batchNo
+                                + " 库内=" + existing.getExpiryDate() + " 来货=" + expiryDate);
+            }
+            return existing;
+        }
+        return createBatch(skuId, batchNo, productionDate, expiryDate);
     }
 }

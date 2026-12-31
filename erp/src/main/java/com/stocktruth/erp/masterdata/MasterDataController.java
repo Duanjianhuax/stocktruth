@@ -54,7 +54,21 @@ public class MasterDataController {
         return service.createBatch(req.skuId(), req.batchNo(), req.productionDate(), req.expiryDate());
     }
 
+    @GetMapping("/suppliers")
+    public List<Supplier> suppliers(@RequestParam(required = false) String keyword) {
+        return service.listSuppliers(keyword);
+    }
+
+    @PostMapping("/suppliers")
+    public Supplier createSupplier(@RequestBody SupplierReq req) {
+        if (req.code() == null || req.code().isBlank() || req.name() == null || req.name().isBlank()) {
+            throw new BizException("INVALID_REQUEST", 400, "code/name 不能为空");
+        }
+        return service.createSupplier(req.code(), req.name(), req.contact());
+    }
+
     public record WarehouseReq(String code, String name) {}
     public record SkuReq(String code, String name, String spec, String unit, Integer shelfLifeDays) {}
     public record BatchReq(Long skuId, String batchNo, LocalDate productionDate, LocalDate expiryDate) {}
+    public record SupplierReq(String code, String name, String contact) {}
 }

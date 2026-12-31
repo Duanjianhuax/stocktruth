@@ -247,4 +247,58 @@ public class InventoryService {
 
     public InventoryMapper inventoryMapper() { return inventoryMapper; }
     public MasterDataService masterData() { return masterData; }
+
+    // ---- P2 采购/收货复用的台账原语 ----
+
+    /** 取台账行；不存在则建一行 qty=0（status 任意）。并发建同键由 uk_inv 兜底，冲突后回读。 */
+    public Inventory getOrCreateRow(Long skuId, Long warehouseId, Long batchId, String status) {
+        Inventory inv = inventoryMapper.selectOne(new QueryWrapper<Inventory>()
+                .eq("sku_id", skuId).eq("warehouse_id", warehouseId)
+                .eq("batch_id", batchId).eq("status", status));
+        if (inv != null) return inv;
+        Inventory fresh = new Inventory();
+        fresh.setSkuId(skuId);
+        fresh.setWarehouseId(warehouseId);
+        fresh.setBatchId(batchId);
+        fresh.setStatus(status);
+        fresh.setQtyOnHand(ZERO);
+        fresh.setQtyLocked(ZERO);
+        fresh.setUnitCost(ZERO);
+        fresh.setVersion(0);
+        try {
+            inventoryMapper.insert(fresh);
+            return fresh;
+        } catch (org.springframework.dao.DuplicateKeyException dup) {
+            return inventoryMapper.selectOne(new QueryWrapper<Inventory>()
+                    .eq("sku_id", skuId).eq("warehouse_id", warehouseId)
+                    .eq("batch_id", batchId).eq("status", status));
+        }
+    }
+
+    /** 受控改行数量/成本并落一条流水；qty_locked 不动。调用方给定 qtyAfter 与 costDelta。 */
+    public InventoryLedger postMove(Inventory inv, BigDecimal newQty, BigDecimal newUnitCost,
+                                    BigDecimal qtyDelta, BigDecimal qtyAfter, BigDecimal costDelta,
+                                    String bizType, String bizNo, String operator, String remark,
+                                    LocalDateTime now) {
+        int upd = inventoryMapper.updateQtyAndCost(inv.getId(), newQty, newUnitCost, inv.getVersion());
+        if (upd != 1) {
+            throw new BizException("INVALID_REQUEST", 409, "台账并发冲突，请重试");
+        }
+        InventoryLedger led = new InventoryLedger();
+        led.setInventoryId(inv.getId());
+        led.setSkuId(inv.getSkuId());
+        led.setWarehouseId(inv.getWarehouseId());
+        led.setBatchId(inv.getBatchId());
+        led.setStatus(inv.getStatus());
+        led.setBizType(bizType);
+        led.setBizNo(bizNo);
+        led.setQtyDelta(qtyDelta);
+        led.setCostDelta(costDelta);
+        led.setQtyAfter(qtyAfter);
+        led.setOperator(operator);
+        led.setRemark(remark);
+        led.setOccurredAt(now);
+        ledgerMapper.insert(led);
+        return led;
+    }
 }
