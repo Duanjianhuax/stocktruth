@@ -1,0 +1,250 @@
+package com.stocktruth.erp.inventory;
+
+import com.stocktruth.erp.common.BizException;
+import com.stocktruth.erp.common.DocNoGenerator;
+import com.stocktruth.erp.common.InventoryStatus;
+import com.stocktruth.erp.masterdata.Batch;
+import com.stocktruth.erp.masterdata.MasterDataService;
+import com.stocktruth.erp.masterdata.Sku;
+import com.stocktruth.erp.masterdata.SkuMapper;
+import com.stocktruth.erp.masterdata.Warehouse;
+import com.stocktruth.erp.masterdata.WarehouseMapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+@Service
+@RequiredArgsConstructor
+public class InventoryService {
+
+    private static final BigDecimal ZERO = new BigDecimal("0");
+
+    private final InventoryMapper inventoryMapper;
+    private final InventoryLedgerMapper ledgerMapper;
+    private final DocNoGenerator docNo;
+    private final MasterDataService masterData;
+    private final SkuMapper skuMapper;
+    private final WarehouseMapper warehouseMapper;
+
+    // ---- 期初建账 ----
+    @Transactional
+    public OpeningResult opening(String operator, List<OpeningLine> lines) {
+        if (lines == null || lines.isEmpty()) {
+            throw new BizException("INVALID_REQUEST", 400, "期初明细为空");
+        }
+        Set<String> seen = new HashSet<>();
+        for (OpeningLine l : lines) {
+            String k = l.skuId() + "|" + l.warehouseId() + "|" + l.batchId() + "|" + l.status();
+            if (!seen.add(k)) {
+                throw new BizException("DUPLICATE_LINE_IN_REQUEST", 400,
+                        "请求内重复行: skuId=" + l.skuId() + " batchId=" + l.batchId()
+                                + " warehouseId=" + l.warehouseId() + " status=" + l.status());
+            }
+        }
+        for (OpeningLine l : lines) {
+            if (l.status() == null || !(l.status().equals("AVAILABLE") || l.status().equals("PENDING_QC"))) {
+                throw new BizException("INVALID_STATUS", 400,
+                        "期初仅允许 AVAILABLE / PENDING_QC，实际: " + l.status());
+            }
+            if (l.qty() == null || l.qty().compareTo(ZERO) < 0) {
+                throw new BizException("QTY_NEGATIVE", 400, "期初数量不能为负");
+            }
+        }
+        LocalDate today = LocalDate.now();
+        for (OpeningLine l : lines) {
+            Sku sku = masterData.requireSku(l.skuId());
+            masterData.requireWarehouse(l.warehouseId());
+            Batch batch = masterData.requireBatchOfSku(l.batchId(), sku.getId());
+            if (l.status().equals("AVAILABLE") && batch.getExpiryDate().isBefore(today)) {
+                throw new BizException("EXPIRED_BATCH_NOT_ALLOWED", 400,
+                        "过期批次不能建为 AVAILABLE，只可 PENDING_QC: batchId=" + l.batchId());
+            }
+        }
+
+        // 开账语义：目标台账行已存在 → 409，绝不累加
+        for (OpeningLine l : lines) {
+            Long cnt = inventoryMapper.selectCount(new QueryWrapper<Inventory>()
+                    .eq("sku_id", l.skuId()).eq("warehouse_id", l.warehouseId())
+                    .eq("batch_id", l.batchId()).eq("status", l.status()));
+            if (cnt != null && cnt > 0) {
+                throw new BizException("INVENTORY_ALREADY_EXISTS", 409,
+                        "台账行已存在，期初不可在已有余额上累加: skuId=" + l.skuId()
+                                + " warehouseId=" + l.warehouseId() + " batchId=" + l.batchId()
+                                + " status=" + l.status());
+            }
+        }
+
+        String bizNo = docNo.next("OP");
+        LocalDateTime now = LocalDateTime.now();
+        List<OpeningLineResult> lineResults = new ArrayList<>();
+        for (OpeningLine l : lines) {
+            BigDecimal cost = l.unitCost() == null ? ZERO : l.unitCost();
+            Inventory inv = new Inventory();
+            inv.setSkuId(l.skuId());
+            inv.setWarehouseId(l.warehouseId());
+            inv.setBatchId(l.batchId());
+            inv.setStatus(l.status());
+            inv.setQtyOnHand(l.qty());
+            inv.setQtyLocked(ZERO);
+            inv.setUnitCost(cost);
+            inventoryMapper.insert(inv);
+
+            InventoryLedger led = new InventoryLedger();
+            led.setInventoryId(inv.getId());
+            led.setSkuId(inv.getSkuId());
+            led.setWarehouseId(inv.getWarehouseId());
+            led.setBatchId(inv.getBatchId());
+            led.setStatus(inv.getStatus());
+            led.setBizType("OPENING");
+            led.setBizNo(bizNo);
+            led.setQtyDelta(l.qty());
+            led.setCostDelta(cost);
+            led.setQtyAfter(l.qty());
+            led.setOperator(operator);
+            led.setOccurredAt(now);
+            ledgerMapper.insert(led);
+
+            lineResults.add(new OpeningLineResult(inv.getId(), led.getId(), inv.getStatus(), inv.getQtyOnHand()));
+        }
+        OpeningResult result = new OpeningResult(bizNo, lineResults);
+        return result;
+    }
+
+    // ---- 查询 ----
+    public List<InventoryRow> query(Long skuId, Long warehouseId, String status) {
+        QueryWrapper<Inventory> q = new QueryWrapper<>();
+        if (skuId != null) q.eq("sku_id", skuId);
+        if (warehouseId != null) q.eq("warehouse_id", warehouseId);
+        if (status != null && !status.isBlank()) q.eq("status", status);
+        q.orderByAsc("sku_id").orderByAsc("warehouse_id").orderByAsc("batch_id");
+        List<Inventory> invs = inventoryMapper.selectList(q);
+        return enrich(invs);
+    }
+
+    private List<InventoryRow> enrich(List<Inventory> invs) {
+        Map<Long, Sku> skus = new HashMap<>();
+        Map<Long, Warehouse> whs = new HashMap<>();
+        Map<Long, Batch> batches = new HashMap<>();
+        List<InventoryRow> rows = new ArrayList<>();
+        for (Inventory inv : invs) {
+            Sku s = skus.computeIfAbsent(inv.getSkuId(), skuMapper::selectById);
+            Warehouse w = whs.computeIfAbsent(inv.getWarehouseId(), warehouseMapper::selectById);
+            Batch b = batches.computeIfAbsent(inv.getBatchId(), masterData::requireBatchNullable);
+            InventoryRow r = new InventoryRow();
+            r.setId(inv.getId());
+            r.setSkuId(inv.getSkuId());
+            r.setSkuCode(s != null ? s.getCode() : null);
+            r.setSkuName(s != null ? s.getName() : null);
+            r.setWarehouseId(inv.getWarehouseId());
+            r.setWarehouseName(w != null ? w.getName() : null);
+            r.setBatchId(inv.getBatchId());
+            r.setBatchNo(b != null ? b.getBatchNo() : null);
+            r.setExpiryDate(b != null ? b.getExpiryDate() : null);
+            r.setStatus(inv.getStatus());
+            r.setQtyOnHand(inv.getQtyOnHand());
+            r.setQtyLocked(inv.getQtyLocked());
+            r.setUnitCost(inv.getUnitCost());
+            r.setAvailableQty(availableOf(inv));
+            rows.add(r);
+        }
+        return rows;
+    }
+
+    /** 可用量唯一口径：仅 AVAILABLE 状态 = qty_on_hand - qty_locked，其余为 0。 */
+    public static BigDecimal availableOf(Inventory inv) {
+        if (!"AVAILABLE".equals(inv.getStatus())) return ZERO;
+        return inv.getQtyOnHand().subtract(inv.getQtyLocked());
+    }
+
+    public Inventory requireInventory(Long inventoryId) {
+        Inventory inv = inventoryMapper.selectById(inventoryId);
+        if (inv == null) throw new BizException("INVALID_REQUEST", 400, "台账行不存在: " + inventoryId);
+        return inv;
+    }
+
+    public List<InventoryLedger> ledger(Long inventoryId, String from, String to) {
+        QueryWrapper<InventoryLedger> q = new QueryWrapper<InventoryLedger>()
+                .eq("inventory_id", inventoryId);
+        if (from != null && !from.isBlank()) q.ge("occurred_at", from);
+        if (to != null && !to.isBlank()) q.le("occurred_at", to);
+        q.orderByAsc("occurred_at").orderByAsc("id");
+        return ledgerMapper.selectList(q);
+    }
+
+    public List<InventoryLedger> ledgerTrace(String bizNo) {
+        return ledgerMapper.selectList(new QueryWrapper<InventoryLedger>()
+                .eq("biz_no", bizNo).orderByAsc("id"));
+    }
+
+    /** 跨仓可用量汇总（不限制仓）。 */
+    public List<Map<String, Object>> availableReport(Long skuId) {
+        QueryWrapper<Inventory> q = new QueryWrapper<Inventory>().eq("status", "AVAILABLE");
+        if (skuId != null) q.eq("sku_id", skuId);
+        List<Inventory> invs = inventoryMapper.selectList(q);
+        Map<Long, BigDecimal> bySku = new HashMap<>();
+        Map<String, BigDecimal> bySkuBatch = new HashMap<>();
+        for (Inventory inv : invs) {
+            BigDecimal av = availableOf(inv);
+            bySku.merge(inv.getSkuId(), av, BigDecimal::add);
+            bySkuBatch.merge(inv.getSkuId() + "@" + inv.getBatchId(), av, BigDecimal::add);
+        }
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Map.Entry<Long, BigDecimal> e : bySku.entrySet()) {
+            Map<String, Object> m = new HashMap<>();
+            m.put("skuId", e.getKey());
+            m.put("availableQty", e.getValue());
+            List<Map<String, Object>> batchLines = new ArrayList<>();
+            for (Map.Entry<String, BigDecimal> be : bySkuBatch.entrySet()) {
+                String[] parts = be.getKey().split("@");
+                if (Long.valueOf(parts[0]).equals(e.getKey())) {
+                    Map<String, Object> bl = new HashMap<>();
+                    bl.put("skuId", Long.valueOf(parts[0]));
+                    bl.put("batchId", Long.valueOf(parts[1]));
+                    bl.put("availableQty", be.getValue());
+                    batchLines.add(bl);
+                }
+            }
+            m.put("byBatch", batchLines);
+            out.add(m);
+        }
+        return out;
+    }
+
+    // ---- 供盘点模块复用 ----
+
+    /** 写一条流水（不移动 qty_on_hand，调用方负责先在 inventory 上更新 qty_on_hand），返回流水。 */
+    public InventoryLedger writeLedger(Inventory inv, BigDecimal delta, BigDecimal qtyAfter,
+                                       String bizType, String bizNo, String operator, String remark,
+                                       LocalDateTime now) {
+        InventoryLedger led = new InventoryLedger();
+        led.setInventoryId(inv.getId());
+        led.setSkuId(inv.getSkuId());
+        led.setWarehouseId(inv.getWarehouseId());
+        led.setBatchId(inv.getBatchId());
+        led.setStatus(inv.getStatus());
+        led.setBizType(bizType);
+        led.setBizNo(bizNo);
+        led.setQtyDelta(delta);
+        led.setCostDelta(ZERO);
+        led.setQtyAfter(qtyAfter);
+        led.setOperator(operator);
+        led.setRemark(remark);
+        led.setOccurredAt(now);
+        ledgerMapper.insert(led);
+        return led;
+    }
+
+    public InventoryMapper inventoryMapper() { return inventoryMapper; }
+    public MasterDataService masterData() { return masterData; }
+}
