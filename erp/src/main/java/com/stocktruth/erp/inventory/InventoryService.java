@@ -210,11 +210,17 @@ public class InventoryService {
         return out;
     }
 
-
     // ---- 供盘点模块复用 ----
 
     /** 写一条流水（不移动 qty_on_hand，调用方负责先在 inventory 上更新 qty_on_hand），返回流水。 */
     public InventoryLedger writeLedger(Inventory inv, BigDecimal delta, BigDecimal qtyAfter,
+                                       String bizType, String bizNo, String operator, String remark,
+                                       LocalDateTime now) {
+        return writeLedger(inv, delta, ZERO, qtyAfter, bizType, bizNo, operator, remark, now);
+    }
+
+    /** 写一条流水（含 lock_delta）；不移动 qty_on_hand，调用方负责先在 inventory 上更新。 */
+    public InventoryLedger writeLedger(Inventory inv, BigDecimal delta, BigDecimal lockDelta, BigDecimal qtyAfter,
                                        String bizType, String bizNo, String operator, String remark,
                                        LocalDateTime now) {
         InventoryLedger led = new InventoryLedger();
@@ -226,6 +232,7 @@ public class InventoryService {
         led.setBizType(bizType);
         led.setBizNo(bizNo);
         led.setQtyDelta(delta);
+        led.setLockDelta(lockDelta == null ? ZERO : lockDelta);
         led.setCostDelta(ZERO);
         led.setQtyAfter(qtyAfter);
         led.setOperator(operator);
@@ -237,6 +244,25 @@ public class InventoryService {
 
     public InventoryMapper inventoryMapper() { return inventoryMapper; }
     public MasterDataService masterData() { return masterData; }
+
+    /** 锁定加/减的唯一入口，供预占引擎复用；返回 false 表示未改变（量不足/版本冲突）。 */
+    public boolean tryLock(Long inventoryId, BigDecimal delta, Integer version) {
+        return inventoryMapper.lockQty(inventoryId, delta, version) == 1;
+    }
+
+    public boolean tryUnlock(Long inventoryId, BigDecimal delta, Integer version) {
+        return inventoryMapper.unlockQty(inventoryId, delta, version) == 1;
+    }
+
+    public List<FefoCandidate> fefoCandidates(Long skuId, Long warehouseId, LocalDate today) {
+        return inventoryMapper.fefoCandidates(skuId, warehouseId, today);
+    }
+
+    /** 过期仍在 AVAILABLE 的可用量；正常为 0，非 0 即账实差异（批次主数据被改/历史脏数据）。 */
+    public BigDecimal expiredAvailableQty(Long skuId) {
+        BigDecimal v = inventoryMapper.expiredAvailableQty(skuId, LocalDate.now());
+        return v == null ? ZERO : v;
+    }
 
     // ---- P2 采购/收货复用的台账原语 ----
 

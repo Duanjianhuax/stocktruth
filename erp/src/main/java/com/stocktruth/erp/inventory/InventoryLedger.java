@@ -21,6 +21,7 @@ public class InventoryLedger {
     private String bizType;
     private String bizNo;
     private BigDecimal qtyDelta;
+    private BigDecimal lockDelta;
     private BigDecimal costDelta;
     private BigDecimal qtyAfter;
     private String operator;
