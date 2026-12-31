@@ -44,6 +44,13 @@ public class InventoryController {
         return service.availableReport(skuId);
     }
 
+    /** 过期仍在 AVAILABLE 的可用量：正常为 0，非 0 即账实差异信号必须显式报出。 */
+    @GetMapping("/reports/expired-available")
+    public Map<String, Object> expiredAvailable(@RequestParam(required = false) Long skuId) {
+        return Map.of("skuId", skuId == null ? "" : skuId,
+                "expiredAvailableQty", service.expiredAvailableQty(skuId));
+    }
+
     @GetMapping("/reports/ledger-trace")
     public List<InventoryLedger> ledgerTrace(@RequestParam String bizNo) {
         return service.ledgerTrace(bizNo);
