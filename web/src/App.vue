@@ -43,7 +43,8 @@ const purchaseMenus = [
   { path: '/erp/suppliers', label: '供应商' },
   { path: '/erp/requisitions', label: '采购申请' },
   { path: '/erp/purchase-orders', label: '采购订单' },
-  { path: '/erp/receipts', label: '收货质检' }
+  { path: '/erp/receipts', label: '收货质检' },
+  { path: '/erp/reservations', label: '预占' }
 ]
 </script>
 
