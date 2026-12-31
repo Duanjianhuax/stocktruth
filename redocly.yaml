@@ -1,0 +1,15 @@
+# Redocly 校验配置。CI 命令：npx @redocly/cli@1 lint contracts/erp-api.yaml
+# 保留 recommended 的结构校验（$ref 可解析、schema 合法、无未用组件 等一律 error）；
+# 只关掉与本项目现状不符的 4 条风格规则——关规则≠放水结构。
+extends:
+  - recommended
+
+rules:
+  # 本项目是内网学习项目，无对外鉴权层，不强制在每个 operation 上声明 securitySchemes
+  security-defined: off
+  # servers 就指向本地开发实例，规则要求非 localhost 不适合
+  no-server-example.com: off
+  # LICENSE 是仓库根的一整份 MIT，契约不再单列 license.url
+  info-license-strict: off
+  # 列表/查询类只读接口只返回 200，不强加无意义的 4XX
+  operation-4xx-response: off

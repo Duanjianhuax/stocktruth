@@ -57,3 +57,13 @@ jobs:
           SPRING_DATASOURCE_USERNAME: root
           SPRING_DATASOURCE_PASSWORD: Root@123456
         run: mvn -B -ntp test -Dtest=TestP2MySqlAssertions
+  # ③ 对外契约校验（手写 OpenAPI，lint 0 error 即守约）
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: lint contracts/erp-api.yaml
+        run: npx --yes @redocly/cli@1 lint contracts/erp-api.yaml

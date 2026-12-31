@@ -1,0 +1,503 @@
+# stocktruth ERP · 对外 API 契约（P3）
+#
+# 手写，不以代码生成。这是对外承诺，改这里等于改接口语义。
+# 校验：CI 里 `npx @redocly/cli lint contracts/erp-api.yaml` 必须 0 error。
+# 量一律用字符串承载（BigDecimal 序列化为 string），避免 JS 端双精度掉精度。
+openapi: 3.0.3
+
+info:
+  title: stocktruth ERP API
+  version: 0.3.0
+  description: |
+    ERP 库存域对外契约。P1 期初/盘点、P2 采购/收货/质检、P3 预占/FEFO/TTL。
+    本版只覆盖预占引擎（7 个端点），历史端点随期补全。
+    OMS 与交接区（P4/P5）不在本契约内。
+  license:
+    name: MIT
+
+servers:
+  - url: http://localhost:8080
+    description: 本地
+
+tags:
+  - name: Reservation
+    description: 预占单（建/查/确认/释放/发货）
+  - name: Report
+    description: 只读报表
+
+paths:
+  /erp/reservations:
+    post:
+      tags: [Reservation]
+      operationId: createReservation
+      summary: 建预占（FEFO 选批，全有或全无）
+      description: |
+        按 FEFO（效期升序）逐批原子加锁；一批不够换下一批；遍历完仍凑不够整单量则
+        整单失败（INSUFFICIENT_AVAILABLE），事务回滚，一行锁都不留。过期批次不进候选。
+        幂等：同一 X-Idem-Key + 同一请求体返回首次单号，不重复锁。
+      parameters:
+        - $ref: '#/components/parameters/IdemKey'
+        - $ref: '#/components/parameters/Operator'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateReservationRequest'
+      responses:
+        '200':
+          description: 建单成功（首次或幂等回放）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReservationDetail'
+        '400':
+          description: 参数非法（SKU/仓不存在、数量非正、channel 超长、TTL 越界）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 可用量不足 / 幂等键请求体冲突
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    get:
+      tags: [Reservation]
+      operationId: listReservations
+      summary: 预占单列表（可筛选）
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: 按状态筛选
+          schema:
+            $ref: '#/components/schemas/ReservationStatus'
+        - name: skuId
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+        - name: warehouseId
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: 预占单头列表（按创建时间倒序；不触发懒过期写）
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ReservationHeader'
+
+  /erp/reservations/{no}:
+    parameters:
+      - $ref: '#/components/parameters/ReservationNo'
+    get:
+      tags: [Reservation]
+      operationId: getReservation
+      summary: 查单（进入即懒过期判定）
+      description: 若为 CREATED 且已到 expires_at，就地置 EXPIRED 并解锁，再返回详情。
+      responses:
+        '200':
+          description: 预占单详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReservationDetail'
+        '404':
+          description: 单号不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      tags: [Reservation]
+      operationId: releaseReservation
+      summary: 释放预占（CREATED|COMMITTED → RELEASED）
+      description: |
+        幂等：对 RELEASED/EXPIRED 再 DELETE 回放 200（这两态本已无锁）；
+        对 SHIPPED 再 DELETE 一律 409 RESERVATION_STATUS_INVALID（无逆向红冲）。
+      parameters:
+        - $ref: '#/components/parameters/IdemKey'
+      responses:
+        '200':
+          description: 已释放（首次或对 RELEASED/EXPIRED 的幂等回放）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReservationDetail'
+        '404':
+          description: 单号不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 状态非法（如 SHIPPED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /erp/reservations/{no}/commit:
+    parameters:
+      - $ref: '#/components/parameters/ReservationNo'
+    post:
+      tags: [Reservation]
+      operationId: commitReservation
+      summary: 确认预占（CREATED → COMMITTED，锁不动）
+      description: 仅 CREATED 可确认；已过期的 CREATED 会先被懒过期拦下，返回 409。
+      parameters:
+        - $ref: '#/components/parameters/IdemKey'
+      responses:
+        '200':
+          description: 已确认
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReservationDetail'
+        '404':
+          description: 单号不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 状态非法（非 CREATED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /erp/reservations/{no}/shipped:
+    parameters:
+      - $ref: '#/components/parameters/ReservationNo'
+    post:
+      tags: [Reservation]
+      operationId: shipReservation
+      summary: 发货（COMMITTED → SHIPPED，扣现货+解锁）
+      description: |
+        逐行校验实物 qty_on_hand >= 行量，不足则 SHIP_QTY_SHORT；通过后锁定量与现货同减，
+        落 SHIP_OUT 流水（qty_delta = lock_delta = -qty）。成本结转不在本期，cost_delta 恒为 0。
+      parameters:
+        - $ref: '#/components/parameters/IdemKey'
+      responses:
+        '200':
+          description: 已发货
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReservationDetail'
+        '404':
+          description: 单号不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 状态非法（非 COMMITTED）或实物不足（SHIP_QTY_SHORT）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /erp/reports/fefo-plan:
+    get:
+      tags: [Report]
+      operationId: fefoPlan
+      summary: FEFO 预演（只读，不加锁）
+      description: |
+        按 FEFO 顺序给出「若下一张单要 qty 会怎么分」。过期批次不进候选；
+        过期仍挂 AVAILABLE 的量在 expiredAvailableQty 单列报出（正常应为 0）。
+      parameters:
+        - name: skuId
+          in: query
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: warehouseId
+          in: query
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: qty
+          in: query
+          required: true
+          description: 预演数量（字符串承载的十进制）
+          schema:
+            $ref: '#/components/schemas/Quantity'
+      responses:
+        '200':
+          description: 预演结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FefoPlan'
+        '400':
+          description: 参数缺失或 qty 非正
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+components:
+  parameters:
+    ReservationNo:
+      name: no
+      in: path
+      required: true
+      description: 预占单号（RSV + yyyyMMdd + 4 位序号）
+      schema:
+        type: string
+        pattern: '^RSV\d{12}$'
+        example: RSV202603310001
+    IdemKey:
+      name: X-Idem-Key
+      in: header
+      required: true
+      description: |
+        写接口幂等键。同 key + 同请求体返回首次结果；同 key + 不同请求体返回 409 IDEM_KEY_CONFLICT。
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+    Operator:
+      name: X-Operator
+      in: header
+      required: false
+      description: 操作人标识，缺省 system
+      schema:
+        type: string
+        maxLength: 64
+
+  schemas:
+    Quantity:
+      type: string
+      description: 十进制数量，最多 3 位小数（BigDecimal 以 string 承载）
+      pattern: '^-?\d+(\.\d{1,3})?$'
+      example: '12.500'
+
+    ReservationStatus:
+      type: string
+      enum: [CREATED, COMMITTED, RELEASED, EXPIRED, SHIPPED]
+
+    ReleaseReason:
+      type: string
+      nullable: true
+      description: 释放原因：MANUAL（人工/SHIPPED 前释放）或 TTL（到期过期）；未释放为 null
+      enum: [MANUAL, TTL]
+
+    CreateReservationRequest:
+      type: object
+      required: [skuId, warehouseId, qty]
+      properties:
+        skuId:
+          type: integer
+          format: int64
+        warehouseId:
+          type: integer
+          format: int64
+        qty:
+          $ref: '#/components/schemas/Quantity'
+        channel:
+          type: string
+          maxLength: 32
+          description: 发起方标识（OMS/手工/压测），可空
+        ttlSeconds:
+          type: integer
+          format: int64
+          description: 存活秒数，缺省取服务端默认（900）；范围 (0, 86400]
+          minimum: 1
+          maximum: 86400
+
+    ReservationHeader:
+      type: object
+      description: 预占单头（列表视图）
+      properties:
+        id:
+          type: integer
+          format: int64
+        no:
+          type: string
+        skuId:
+          type: integer
+          format: int64
+        warehouseId:
+          type: integer
+          format: int64
+        qty:
+          $ref: '#/components/schemas/Quantity'
+        status:
+          $ref: '#/components/schemas/ReservationStatus'
+        channel:
+          type: string
+          nullable: true
+        expiresAt:
+          type: string
+          format: date-time
+        releaseReason:
+          $ref: '#/components/schemas/ReleaseReason'
+        createdBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        committedAt:
+          type: string
+          format: date-time
+          nullable: true
+        releasedAt:
+          type: string
+          format: date-time
+          nullable: true
+        shippedAt:
+          type: string
+          format: date-time
+          nullable: true
+        version:
+          type: integer
+
+    ReservationLine:
+      type: object
+      description: 预占行（FEFO 落锁顺序，seq 从 1 递增）
+      properties:
+        seq:
+          type: integer
+        batchId:
+          type: integer
+          format: int64
+        expiryDate:
+          type: string
+          format: date
+          description: 建单时快照的效期
+        qty:
+          $ref: '#/components/schemas/Quantity'
+        inventoryId:
+          type: integer
+          format: int64
+        lockLedgerId:
+          type: integer
+          format: int64
+          nullable: true
+
+    ReservationDetail:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        no:
+          type: string
+        skuId:
+          type: integer
+          format: int64
+        warehouseId:
+          type: integer
+          format: int64
+        qty:
+          $ref: '#/components/schemas/Quantity'
+        status:
+          $ref: '#/components/schemas/ReservationStatus'
+        channel:
+          type: string
+          nullable: true
+        expiresAt:
+          type: string
+          format: date-time
+        releaseReason:
+          $ref: '#/components/schemas/ReleaseReason'
+        createdAt:
+          type: string
+          format: date-time
+        committedAt:
+          type: string
+          format: date-time
+          nullable: true
+        releasedAt:
+          type: string
+          format: date-time
+          nullable: true
+        shippedAt:
+          type: string
+          format: date-time
+          nullable: true
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReservationLine'
+        lockLedgerIds:
+          type: array
+          description: 本单产生的 RSV_LOCK 流水 id 列表
+          items:
+            type: integer
+            format: int64
+
+    FefoPlan:
+      type: object
+      properties:
+        satisfiable:
+          type: boolean
+          description: 现有可用量能否满足 qty
+        qty:
+          $ref: '#/components/schemas/Quantity'
+        lines:
+          type: array
+          description: 拟分配（FEFO 顺序）
+          items:
+            type: object
+            properties:
+              seq:
+                type: integer
+              batchId:
+                type: integer
+                format: int64
+              batchNo:
+                type: string
+              expiryDate:
+                type: string
+                format: date
+              qty:
+                $ref: '#/components/schemas/Quantity'
+              inventoryId:
+                type: integer
+                format: int64
+        shortage:
+          $ref: '#/components/schemas/Quantity'
+        expiredAvailableQty:
+          $ref: '#/components/schemas/Quantity'
+
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: 业务错误码
+          enum:
+            - SKU_NOT_FOUND
+            - WAREHOUSE_NOT_FOUND
+            - QTY_NEGATIVE
+            - INVALID_REQUEST
+            - IDEM_KEY_REQUIRED
+            - IDEM_KEY_CONFLICT
+            - INSUFFICIENT_AVAILABLE
+            - RESERVATION_NOT_FOUND
+            - RESERVATION_STATUS_INVALID
+            - SHIP_QTY_SHORT
+            - LOCK_CONFLICT_RETRY_EXHAUSTED
+            - LOCK_LEDGER_INCONSISTENT
+            - INTERNAL_ERROR
+        message:
+          type: string
+        traceId:
+          type: string
+          description: 请求追踪 id（与响应头 X-Trace-Id 一致）
