@@ -86,7 +86,7 @@
 </template>
 
 <script lang="ts">
-import http from '../../shared/http'
+import http, { notifyError } from '../../shared/http'
 import ZoneBadge from '../../shared/ZoneBadge.vue'
 import { ElMessage } from 'element-plus'
 
@@ -112,7 +112,7 @@ export default {
         this.idemKey = 'pr-' + Date.now()
         this.load()
         this.applyDetail(d)
-      } catch (e: any) { ElMessage.error(e.message) }
+      } catch (e: any) { notifyError(e) }
     },
     async loadDetail(row: any) { this.applyDetail(await http.get(`/erp/requisitions/${row.no}`)) },
     applyDetail(d: any) {
@@ -124,7 +124,7 @@ export default {
         const d = await http.post(`/erp/requisitions/${this.detail.requisition.no}/submit`)
         ElMessage.success('已提交')
         this.applyDetail(d); this.load()
-      } catch (e: any) { ElMessage.error(e.message) }
+      } catch (e: any) { notifyError(e) }
     },
     async convert() {
       try {
@@ -132,7 +132,7 @@ export default {
         ElMessage.success('已转为采购订单：' + d.purchaseOrder.no)
         this.applyDetail(await http.get(`/erp/requisitions/${this.detail.requisition.no}`))
         this.load()
-      } catch (e: any) { ElMessage.error(e.message) }
+      } catch (e: any) { notifyError(e) }
     }
   },
   async mounted() {

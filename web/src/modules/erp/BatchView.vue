@@ -46,7 +46,7 @@
 </template>
 
 <script lang="ts">
-import http from '../../shared/http'
+import http, { notifyError } from '../../shared/http'
 import ZoneBadge from '../../shared/ZoneBadge.vue'
 import { ElMessage } from 'element-plus'
 
@@ -71,7 +71,7 @@ export default {
         this.skuId = this.form.skuId
         this.form = { skuId: this.skuId, batchNo: '', productionDate: '', expiryDate: '' }
         this.load()
-      } catch (e: any) { ElMessage.error(e.message) }
+      } catch (e: any) { notifyError(e) }
     }
   },
   async mounted() {

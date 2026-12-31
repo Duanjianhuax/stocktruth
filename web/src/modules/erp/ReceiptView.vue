@@ -131,7 +131,7 @@
 </template>
 
 <script lang="ts">
-import http from '../../shared/http'
+import http, { notifyError } from '../../shared/http'
 import ZoneBadge from '../../shared/ZoneBadge.vue'
 import { ElMessage } from 'element-plus'
 
@@ -178,7 +178,7 @@ export default {
         ElMessage.success('到货通知已建：' + d.asn.no)
         this.recv.asnNo = d.asn.no
         this.recvIdemKey = 'rk-' + Date.now()
-      } catch (e: any) { ElMessage.error(e.message) }
+      } catch (e: any) { notifyError(e) }
     },
     async createReceipt() {
       const lines = this.recv.lines.filter((l: any) => Number(l.qty) > 0).map((l: any) => ({
@@ -196,7 +196,7 @@ export default {
         this.recvIdemKey = 'rk-' + Date.now()
         this.recv.asnNo = ''
         this.loadPending(); this.loadReceipts(); this.loadOrder(this.recv.orderNo)
-      } catch (e: any) { ElMessage.error(e.message) }
+      } catch (e: any) { notifyError(e) }
     },
     async loadPending() { this.pending = await http.get('/erp/reports/pending-qc') },
     async loadReceipts() { this.receipts = await http.get('/erp/receipts') },
@@ -214,7 +214,7 @@ export default {
         ElMessage.success('质检已判定')
         this.detail = d
         this.loadPending(); this.loadReceipts()
-      } catch (e: any) { ElMessage.error(e.message) }
+      } catch (e: any) { notifyError(e) }
     }
   },
   async mounted() {

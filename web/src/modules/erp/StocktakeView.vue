@@ -88,7 +88,7 @@
 </template>
 
 <script lang="ts">
-import http from '../../shared/http'
+import http, { notifyError } from '../../shared/http'
 import ZoneBadge from '../../shared/ZoneBadge.vue'
 import { ElMessage } from 'element-plus'
 
@@ -115,7 +115,7 @@ export default {
         ElMessage.success('盘点单已建：' + d.stocktake.no)
         this.applyDetail(d)
         this.loadList()
-      } catch (e: any) { ElMessage.error(e.message) }
+      } catch (e: any) { notifyError(e) }
     },
     async loadDetail(row: any) {
       const d = await http.get(`/erp/stocktakes/${row.no}`)
@@ -133,7 +133,7 @@ export default {
         ElMessage.success('已确认，生成差异流水 ' + (d.diffs?.length ?? 0) + ' 条')
         this.applyDetail(d)
         this.loadList()
-      } catch (e: any) { ElMessage.error(e.message) }
+      } catch (e: any) { notifyError(e) }
     },
     async viewTrace(ledgerId: number) {
       const line = this.editLines.find((l: any) => l.ledgerId === ledgerId)

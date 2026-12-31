@@ -26,7 +26,7 @@
       </el-form-item>
       <el-form-item>
         <el-button @click="plan" :disabled="!canPlan">预演</el-button>
-        <el-button type="primary" @click="create" :disabled="!canCreate">建预占</el-button>
+        <span :title="isReadonly ? RO : ''"><el-button type="primary" @click="create" :disabled="!canCreate || isReadonly">建预占</el-button></span>
       </el-form-item>
     </el-form>
 
@@ -80,11 +80,17 @@
         <el-table-column prop="expiresAt" label="到期时间" width="180" />
         <el-table-column label="操作" width="240">
           <template #default="{ row }">
-            <el-button size="small" :disabled="row.status !== 'CREATED'" @click="commit(row)">确认</el-button>
-            <el-button size="small" type="danger" plain
-              :disabled="!['CREATED','COMMITTED'].includes(row.status)" @click="release(row)">释放</el-button>
-            <el-button size="small" type="warning" plain
-              :disabled="row.status !== 'COMMITTED'" @click="ship(row)">发货</el-button>
+            <span :title="isReadonly ? RO : ''">
+              <el-button size="small" :disabled="isReadonly || row.status !== 'CREATED'" @click="commit(row)">确认</el-button>
+            </span>
+            <span :title="isReadonly ? RO : ''">
+              <el-button size="small" type="danger" plain
+                :disabled="isReadonly || !['CREATED','COMMITTED'].includes(row.status)" @click="release(row)">释放</el-button>
+            </span>
+            <span :title="isReadonly ? RO : ''">
+              <el-button size="small" type="warning" plain
+                :disabled="isReadonly || row.status !== 'COMMITTED'" @click="ship(row)">发货</el-button>
+            </span>
           </template>
         </el-table-column>
       </el-table>
@@ -94,9 +100,11 @@
 
 <script lang="ts">
 import { defineComponent } from 'vue'
-import http from '../../shared/http'
+import http, { isReadonly as readonlyState, notifyError } from '../../shared/http'
 import ZoneBadge from '../../shared/ZoneBadge.vue'
 import { ElMessage } from 'element-plus'
+
+const READONLY_TITLE = '演示环境只读'
 
 export default defineComponent({
   components: { ZoneBadge },
@@ -107,10 +115,12 @@ export default defineComponent({
       planResult: null as any,
       idemKey: 'rsv-' + Date.now(),
       tick: 0,
-      timer: 0 as any
+      timer: 0 as any,
+      RO: READONLY_TITLE
     }
   },
   computed: {
+    isReadonly(): boolean { return readonlyState.value },
     canPlan(): boolean { return !!(this.form.skuId && this.form.warehouseId && Number(this.form.qty) > 0) },
     canCreate(): boolean { return this.canPlan && !!this.planResult?.satisfiable }
   },
@@ -129,7 +139,7 @@ export default defineComponent({
         this.planResult = await http.get('/erp/reports/fefo-plan', {
           params: { skuId: this.form.skuId, warehouseId: this.form.warehouseId, qty: this.form.qty }
         })
-      } catch (e: any) { ElMessage.error(e.message) }
+      } catch (e: any) { notifyError(e) }
     },
     async create() {
       try {
@@ -138,28 +148,28 @@ export default defineComponent({
         ElMessage.success('已建预占：' + d.no)
         this.idemKey = 'rsv-' + Date.now()
         await this.load(); await this.plan()
-      } catch (e: any) { ElMessage.error(e.message) }
+      } catch (e: any) { notifyError(e) }
     },
     async commit(row: any) {
       try {
         await http.post(`/erp/reservations/${row.no}/commit`, {},
           { headers: { 'X-Idem-Key': 'commit-' + row.no } })
         ElMessage.success('已确认'); await this.load()
-      } catch (e: any) { ElMessage.error(e.message) }
+      } catch (e: any) { notifyError(e) }
     },
     async release(row: any) {
       try {
         await http.delete(`/erp/reservations/${row.no}`,
           { headers: { 'X-Idem-Key': 'rel-' + row.no } })
         ElMessage.success('已释放'); await this.load(); await this.plan()
-      } catch (e: any) { ElMessage.error(e.message) }
+      } catch (e: any) { notifyError(e) }
     },
     async ship(row: any) {
       try {
         await http.post(`/erp/reservations/${row.no}/shipped`, {},
           { headers: { 'X-Idem-Key': 'ship-' + row.no } })
         ElMessage.success('已发货'); await this.load(); await this.plan()
-      } catch (e: any) { ElMessage.error(e.message) }
+      } catch (e: any) { notifyError(e) }
     },
     async load() { this.list = await http.get('/erp/reservations') }
   },

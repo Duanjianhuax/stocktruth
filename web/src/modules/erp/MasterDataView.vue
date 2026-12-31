@@ -55,7 +55,7 @@
 </template>
 
 <script lang="ts">
-import http from '../../shared/http'
+import http, { notifyError } from '../../shared/http'
 import ZoneBadge from '../../shared/ZoneBadge.vue'
 import { ElMessage } from 'element-plus'
 
@@ -79,7 +79,7 @@ export default {
         ElMessage.success('SKU 已创建')
         this.sku = { code: '', name: '', spec: '', unit: '箱', shelfLifeDays: 365 }
         this.load()
-      } catch (e: any) { ElMessage.error(e.message) }
+      } catch (e: any) { notifyError(e) }
     },
     async addWh() {
       try {
@@ -87,7 +87,7 @@ export default {
         ElMessage.success('仓库已创建')
         this.wh = { code: '', name: '' }
         this.load()
-      } catch (e: any) { ElMessage.error(e.message) }
+      } catch (e: any) { notifyError(e) }
     }
   },
   mounted() { this.load() }

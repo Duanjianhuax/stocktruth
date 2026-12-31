@@ -101,7 +101,7 @@
 </template>
 
 <script lang="ts">
-import http from '../../shared/http'
+import http, { notifyError } from '../../shared/http'
 import ZoneBadge from '../../shared/ZoneBadge.vue'
 import { ElMessage } from 'element-plus'
 
@@ -129,7 +129,7 @@ export default {
         this.idemKey = 'po-' + Date.now()
         this.load()
         this.applyDetail(d)
-      } catch (e: any) { ElMessage.error(e.message) }
+      } catch (e: any) { notifyError(e) }
     },
     async loadDetail(row: any) { this.applyDetail(await http.get(`/erp/purchase-orders/${row.purchaseOrder.no}`)) },
     applyDetail(d: any) { this.detail = d },
@@ -139,14 +139,14 @@ export default {
           {}, { headers: { 'X-Idem-Key': 'poc-' + this.detail.purchaseOrder.no } })
         ElMessage.success('订单已确认')
         this.applyDetail(d); this.load()
-      } catch (e: any) { ElMessage.error(e.message) }
+      } catch (e: any) { notifyError(e) }
     },
     async cancel() {
       try {
         const d = await http.post(`/erp/purchase-orders/${this.detail.purchaseOrder.no}/cancel`)
         ElMessage.success('订单已取消')
         this.applyDetail(d); this.load()
-      } catch (e: any) { ElMessage.error(e.message) }
+      } catch (e: any) { notifyError(e) }
     }
   },
   async mounted() {

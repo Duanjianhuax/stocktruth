@@ -26,7 +26,7 @@
 </template>
 
 <script lang="ts">
-import http from '../../shared/http'
+import http, { notifyError } from '../../shared/http'
 import ZoneBadge from '../../shared/ZoneBadge.vue'
 import { ElMessage } from 'element-plus'
 
@@ -43,7 +43,7 @@ export default {
         ElMessage.success('供应商已创建')
         this.form = { code: '', name: '', contact: '' }
         this.load()
-      } catch (e: any) { ElMessage.error(e.message) }
+      } catch (e: any) { notifyError(e) }
     }
   },
   mounted() { this.load() }
