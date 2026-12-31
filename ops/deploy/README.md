@@ -24,7 +24,7 @@ cron(每日) ──> demo-reset.sh ──> 用 ops/demo-dump.sql 重置演示库
 同一个 URL 既是页面又是接口。若导航响应被浏览器/中间层缓存成 HTML，随后对同 URL 的 XHR 会命中这份 HTML 缓存，得到 `text/html` 而非 JSON，前端崩（典型报错 `n.reduce is not a function`）。故全网段 `add_header Cache-Control "no-store" always`；仅 `/assets/`（带 hash 的静态资源）7 天长缓存。
 
 **3. 只读收口。**
-公网演示站不让任何人写：vhost 里 `if ($request_method !~ ^(GET|HEAD)$) { return 405; }`，建单/确认/释放/发货一律 `405`，**挡在网关、不落后端**。后端本身仍可本地写（运维演示），但不经公网入口暴露。核对：`curl -X POST …/erp/reservations` 应回 `405` 且 `Server: openresty`（若回 `400/409` 说明漏到后端了，收口失效）。
+公网演示站不让任何人写：vhost 里 `if ($request_method !~ ^(GET|HEAD)$) { return 405; }`，建单/确认/释放/发货一律 `405`，**挡在网关、不落后端**。后端本身仍可本地写（运维演示），但不经公网入口暴露。核对**看响应 body**：405 时 body 是 openresty 的错误页，页脚 `<hr><center>openresty/1.31.1.1</center>`；或直接看返回码是否为 `405`（**不要看响应头 `Server`**——前置网关会把它改写成 `envoy`，只有 GET 才保留 openresty，拿响应头判断会误判）。判据：`curl -X POST …/erp/reservations` 回 `405` 且 body 页脚是 openresty，即收口有效；若回 `400/409`（带业务 JSON）说明漏到后端了。
 
 ## 每日重置
 - 基线：`ops/demo-dump.sql`（演示数据基线，勿作生产迁移用）。
