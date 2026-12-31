@@ -187,39 +187,29 @@ public class InventoryService {
                 .eq("biz_no", bizNo).orderByAsc("id"));
     }
 
-    /** 跨仓可用量汇总（不限制仓）。 */
+    /** 跨仓可用量汇总（不限制仓）。一次 SQL GROUP BY 聚合，避免内存 O(n²) 嵌套。 */
     public List<Map<String, Object>> availableReport(Long skuId) {
-        QueryWrapper<Inventory> q = new QueryWrapper<Inventory>().eq("status", "AVAILABLE");
-        if (skuId != null) q.eq("sku_id", skuId);
-        List<Inventory> invs = inventoryMapper.selectList(q);
-        Map<Long, BigDecimal> bySku = new HashMap<>();
-        Map<String, BigDecimal> bySkuBatch = new HashMap<>();
-        for (Inventory inv : invs) {
-            BigDecimal av = availableOf(inv);
-            bySku.merge(inv.getSkuId(), av, BigDecimal::add);
-            bySkuBatch.merge(inv.getSkuId() + "@" + inv.getBatchId(), av, BigDecimal::add);
+        List<SkuAvail> bySkuRows = inventoryMapper.sumAvailableBySku(skuId);
+        List<SkuBatchAvail> byBatchRows = inventoryMapper.sumAvailableBySkuBatch(skuId);
+        Map<Long, List<Map<String, Object>>> batchBySku = new HashMap<>();
+        for (SkuBatchAvail be : byBatchRows) {
+            Map<String, Object> bl = new HashMap<>();
+            bl.put("skuId", be.getSkuId());
+            bl.put("batchId", be.getBatchId());
+            bl.put("availableQty", be.getAvailableQty());
+            batchBySku.computeIfAbsent(be.getSkuId(), k -> new ArrayList<>()).add(bl);
         }
         List<Map<String, Object>> out = new ArrayList<>();
-        for (Map.Entry<Long, BigDecimal> e : bySku.entrySet()) {
+        for (SkuAvail e : bySkuRows) {
             Map<String, Object> m = new HashMap<>();
-            m.put("skuId", e.getKey());
-            m.put("availableQty", e.getValue());
-            List<Map<String, Object>> batchLines = new ArrayList<>();
-            for (Map.Entry<String, BigDecimal> be : bySkuBatch.entrySet()) {
-                String[] parts = be.getKey().split("@");
-                if (Long.valueOf(parts[0]).equals(e.getKey())) {
-                    Map<String, Object> bl = new HashMap<>();
-                    bl.put("skuId", Long.valueOf(parts[0]));
-                    bl.put("batchId", Long.valueOf(parts[1]));
-                    bl.put("availableQty", be.getValue());
-                    batchLines.add(bl);
-                }
-            }
-            m.put("byBatch", batchLines);
+            m.put("skuId", e.getSkuId());
+            m.put("availableQty", e.getAvailableQty());
+            m.put("byBatch", batchBySku.getOrDefault(e.getSkuId(), new ArrayList<>()));
             out.add(m);
         }
         return out;
     }
+
 
     // ---- 供盘点模块复用 ----
 
