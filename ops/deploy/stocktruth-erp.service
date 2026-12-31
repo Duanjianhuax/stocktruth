@@ -1,0 +1,31 @@
+# stocktruth 后端 systemd 单元模板
+# 占位符：
+#   {{APP_BIND}}   —— 后端监听地址（docker 网桥网关地址），只对内网反代暴露，勿用 0.0.0.0
+#   {{APP_DIR}}    —— 后端 jar 与日志所在目录
+#   {{DB_NAME}}    —— 演示库名
+#   {{DB_URL_OPTS}}—— JDBC 参数，如 useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&characterEncoding=utf8
+# 密钥不入本文件：数据库账号/密码用 systemd EnvironmentFile（chmod 600，不进仓库）注入，
+# 见下方 EnvironmentFile 行，实际文件示例 /etc/stocktruth-erp.env 内容：SPRING_DATASOURCE_USERNAME=... / SPRING_DATASOURCE_PASSWORD=...
+# 安装：cp 到 /etc/systemd/system/stocktruth-erp.service，替换占位符，systemctl daemon-reload && systemctl enable --now。
+
+[Unit]
+Description=stocktruth ERP backend (demo, port 28080 on bridge gw, db {{DB_NAME}})
+After=network.target docker.service
+Wants=docker.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory={{APP_DIR}}
+# 只绑 docker 网桥网关（openresty 所在网络宿主侧），不对 0.0.0.0/公网裸开；
+# 依赖网桥已就绪，故先等该地址出现。
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 30); do ip -4 addr show | grep -q "{{APP_BIND}}/" && exit 0; sleep 1; done; echo "{{APP_BIND}} not up" >&2; exit 1'
+EnvironmentFile=/etc/stocktruth-erp.env
+ExecStart=/usr/bin/java -Xms256m -Xmx768m -jar {{APP_DIR}}/erp.jar --server.address={{APP_BIND}} --server.port=28080 --spring.datasource.url=jdbc:mysql://127.0.0.1:3306/{{DB_NAME}}?{{DB_URL_OPTS}}
+Restart=on-failure
+RestartSec=5
+StandardOutput=append:{{APP_DIR}}/backend.log
+StandardError=append:{{APP_DIR}}/backend.log
+
+[Install]
+WantedBy=multi-user.target

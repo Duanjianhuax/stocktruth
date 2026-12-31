@@ -1,0 +1,41 @@
+# stocktruth 演示站部署（归档）
+
+公网只读演示站的部署配置。**这是运维归档，不是 P3 代码的一部分**；带占位符，不含任何密钥/域名/IP 实值。
+
+## 拓扑
+
+```
+浏览器 ──HTTPS──> openresty(容器, stack-net) ──/erp/*──> 宿主网桥网关 {{APP_BIND}}:28080 (erp.jar, systemd)
+                        │
+                        └─ 静态 SPA：{{WEB_ROOT}}/index.html（Vite dist，history 模式）
+后端 ──JDBC──> 本机 MySQL 3306 库 {{DB_NAME}}
+cron(每日) ──> demo-reset.sh ──> 用 ops/demo-dump.sql 重置演示库
+```
+
+- 后端只绑 `{{APP_BIND}}`（docker 网桥网关），**不对 0.0.0.0/公网裸开**，只有 openresty 能进。
+- 前端静态产物由 Vite `npm run build` 生成后拷到 `{{WEB_ROOT}}`。
+
+## 三件必须理解的事
+
+**1. `/erp/*` 为什么按 `Accept` 分流？**
+页面路由（如 `/erp/reservations`）和后端接口（`/erp/reservations`）**同前缀同路径**。浏览器地址栏导航带 `Accept: text/html`，交 SPA（`try_files … /index.html`）；axios/fetch 带 `application/json, */*`，反代到后端。用 `map $http_accept $is_spa_nav` 预判，**不能**用 `location ~ text/html` 正向正则——axios 的 Accept 含 `*/*` 会误伤。等价于前端 dev 的 `vite.config` proxy bypass。
+
+**2. HTML 为什么必须 `Cache-Control: no-store`？**
+同一个 URL 既是页面又是接口。若导航响应被浏览器/中间层缓存成 HTML，随后对同 URL 的 XHR 会命中这份 HTML 缓存，得到 `text/html` 而非 JSON，前端崩（典型报错 `n.reduce is not a function`）。故全网段 `add_header Cache-Control "no-store" always`；仅 `/assets/`（带 hash 的静态资源）7 天长缓存。
+
+**3. 只读收口。**
+公网演示站不让任何人写：vhost 里 `if ($request_method !~ ^(GET|HEAD)$) { return 405; }`，建单/确认/释放/发货一律 `405`，**挡在网关、不落后端**。后端本身仍可本地写（运维演示），但不经公网入口暴露。核对：`curl -X POST …/erp/reservations` 应回 `405` 且 `Server: openresty`（若回 `400/409` 说明漏到后端了，收口失效）。
+
+## 每日重置
+- 基线：`ops/demo-dump.sql`（演示数据基线，勿作生产迁移用）。
+- 脚本：`demo-reset.sh`（幂等，失败只记日志不炸）。
+- 调度：`cron.d` 一条（每日低峰，非整点）。
+- 手动重置：`set -a; . /etc/stocktruth-erp.env; set +a; {{APP_DIR}}/demo-reset.sh`。
+
+## 安装步骤（占位符替换后）
+1. vhost：替换 `nginx-stocktruth.conf` 里的 `{{DOMAIN}}/{{APP_BIND}}/{{SSL_CERT}}/{{SSL_KEY}}/{{WEB_ROOT}}`，拷到 `${OPENRESTY}/conf/vhost/<域名>.conf`，`nginx -t && nginx -s reload`。
+2. 后端：替换 `stocktruth-erp.service` 占位符，拷到 `/etc/systemd/system/`；写 `/etc/stocktruth-erp.env`（`SPRING_DATASOURCE_USERNAME/PASSWORD`，chmod 600，**不进仓库**）；`systemctl daemon-reload && systemctl enable --now stocktruth-erp`。
+3. 重置：拷 `demo-reset.sh` 到 `{{APP_DIR}}/`、`demo-dump.sql` 到 `{{APP_DIR}}/`；`cron.d` 替换占位符后拷到 `/etc/cron.d/stocktruth-demo-reset`（root:root 644）。
+
+## 密钥纪律（本目录刻意不含）
+`.env`、`X-Admin-Token`、DB 密码、任何 `*.key`/证书私钥一律不入仓；运行时由部署机 `/etc/stocktruth-erp.env`（chmod 600）与 ssl 目录私有持有。

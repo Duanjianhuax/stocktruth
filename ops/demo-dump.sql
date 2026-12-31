@@ -1,4 +1,8 @@
 
+-- 演示数据基线：stocktruth 演示站的干净初始数据，供每日 cron 重置 stocktruth_p3 使用。
+-- 勿作生产迁移用（无 CREATE DATABASE/USE，直接导入到目标库）。
+-- 含演示业务数据，不含密钥；生成方式见 ops/deploy/README.md。
+
 /*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */;
 /*!40101 SET @OLD_CHARACTER_SET_RESULTS=@@CHARACTER_SET_RESULTS */;
 /*!40101 SET @OLD_COLLATION_CONNECTION=@@COLLATION_CONNECTION */;
