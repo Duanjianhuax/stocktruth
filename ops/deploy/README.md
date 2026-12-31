@@ -35,7 +35,10 @@ cron(每日) ──> demo-reset.sh ──> 用 ops/demo-dump.sql 重置演示库
 ## 安装步骤（占位符替换后）
 1. vhost：替换 `nginx-stocktruth.conf` 里的 `{{DOMAIN}}/{{APP_BIND}}/{{SSL_CERT}}/{{SSL_KEY}}/{{WEB_ROOT}}`，拷到 `${OPENRESTY}/conf/vhost/<域名>.conf`，`nginx -t && nginx -s reload`。
 2. 后端：替换 `stocktruth-erp.service` 占位符，拷到 `/etc/systemd/system/`；写 `/etc/stocktruth-erp.env`（`SPRING_DATASOURCE_USERNAME/PASSWORD`，chmod 600，**不进仓库**）；`systemctl daemon-reload && systemctl enable --now stocktruth-erp`。
+   - **`/etc/stocktruth-erp.env` 只放 `KEY=value` 简单行**（USERNAME/PASSWORD）。该文件被两方读：systemd `EnvironmentFile`，以及 `demo-reset.sh` 里的 `sh . /etc/...env`。若放含特殊符号的值（如 URL 里的 `&`），`sh` source 时 `&` 会当后台执行、脚本散架，而 systemd 解析不受影响 —— 两边行为不一致极难排查。**URL 一律留空**，写在 unit 的 `ExecStart` 里（如本仓库模板做法）。
 3. 重置：拷 `demo-reset.sh` 到 `{{APP_DIR}}/`、`demo-dump.sql` 到 `{{APP_DIR}}/`；`cron.d` 替换占位符后拷到 `/etc/cron.d/stocktruth-demo-reset`（root:root 644）。
+   - **DB 账号需对演示库有 DDL 权限**：重置会 `DROP/CREATE TABLE`，故 `GRANT ... CREATE, DROP, ALTER, INDEX, REFERENCES ON {{DB_NAME}}.*`（演示库可给宽松些，但限定在单库）。只有 DML 权限会导致重置静默失败（仅 `reset.log` 记 FAIL）。
+   - 装好后手动跑一次 `{{APP_DIR}}/demo-reset.sh` 并 `tail reset.log` 应见 `reset OK`，再以该账号跑 `ops/verify-p3.sql` 应 `12/12 ALL PASS`。
 
 ## 密钥纪律（本目录刻意不含）
 `.env`、`X-Admin-Token`、DB 密码、任何 `*.key`/证书私钥一律不入仓；运行时由部署机 `/etc/stocktruth-erp.env`（chmod 600）与 ssl 目录私有持有。
