@@ -1,0 +1,59 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  # ① H2 全量测试（MySQL 兼容模式）
+  h2-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: mvn test (H2 全量)
+        working-directory: erp
+        run: mvn -B -ntp test
+  # ② mysql:8 service + 核心断言（同一套断言用 JUnit 在真库上跑）
+  mysql-tests:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8
+        env:
+          MYSQL_ROOT_PASSWORD: Root@123456
+          MYSQL_DATABASE: stocktruth_erp
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pRoot@123456"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: 等待 MySQL 就绪
+        run: |
+          for i in $(seq 1 30); do
+            if mysqladmin ping -h 127.0.0.1 -uroot -pRoot@123456 --silent; then break; fi
+            sleep 2
+          done
+      - name: mvn test (真实 MySQL)
+        working-directory: erp
+        env:
+          SPRING_PROFILES_ACTIVE: mysql
+          SPRING_DATASOURCE_URL: jdbc:mysql://127.0.0.1:3306/stocktruth_erp?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&characterEncoding=utf8
+          SPRING_DATASOURCE_USERNAME: root
+          SPRING_DATASOURCE_PASSWORD: Root@123456
+        run: mvn -B -ntp test -Dtest=TestP2MySqlAssertions

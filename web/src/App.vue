@@ -10,6 +10,10 @@
       <router-link v-for="m in erpMenus" :key="m.path" :to="m.path" class="nav-link"
         :class="{ active: $route.path === m.path }">{{ m.label }}</router-link>
 
+      <div class="group-head erp">采购</div>
+      <router-link v-for="m in purchaseMenus" :key="m.path" :to="m.path" class="nav-link"
+        :class="{ active: $route.path === m.path }">{{ m.label }}</router-link>
+
       <div class="group-head oms">OMS・P4 开放</div>
       <router-link to="/oms" class="nav-link disabled" :class="{ active: $route.path === '/oms' }">订单中心（占位）</router-link>
 
@@ -33,6 +37,13 @@ const erpMenus = [
   { path: '/erp/opening', label: '期初建账' },
   { path: '/erp/inventory', label: '库存台账' },
   { path: '/erp/stocktake', label: '盘点' }
+]
+
+const purchaseMenus = [
+  { path: '/erp/suppliers', label: '供应商' },
+  { path: '/erp/requisitions', label: '采购申请' },
+  { path: '/erp/purchase-orders', label: '采购订单' },
+  { path: '/erp/receipts', label: '收货质检' }
 ]
 </script>
 
