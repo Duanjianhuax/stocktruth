@@ -58,7 +58,7 @@ jobs:
           SPRING_DATASOURCE_USERNAME: root
           SPRING_DATASOURCE_PASSWORD: ci-temp-pw-9f3a
         run: mvn -B -ntp test -Dtest=TestP2MySqlAssertions
-  # ③ 对外契约校验（手写 OpenAPI，lint 0 error 即守约）
+  # ③ 对外契约校验（手写 OpenAPI，lint 0 error 即守约）：ERP 与 OMS 两份都 lint，任一失败即 job 失败
   contracts:
     runs-on: ubuntu-latest
     steps:
@@ -68,3 +68,18 @@ jobs:
           node-version: '20'
       - name: lint contracts/erp-api.yaml
         run: npx --yes @redocly/cli@1 lint contracts/erp-api.yaml
+      - name: lint contracts/oms-api.yaml
+        run: npx --yes @redocly/cli@1 lint contracts/oms-api.yaml
+  # ④ OMS 测试（H2 单线，§11.9 取舍：ERP 已双线，OMS 不设第二个 MySQL job 以免 CI 时间翻倍）
+  oms-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: mvn test (OMS, H2)
+        working-directory: oms
+        run: mvn -B -ntp test

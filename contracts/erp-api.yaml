@@ -7,11 +7,11 @@ openapi: 3.0.3
 
 info:
   title: stocktruth ERP API
-  version: 0.3.0
+  version: 0.4.0
   description: |
-    ERP 库存域对外契约。P1 期初/盘点、P2 采购/收货/质检、P3 预占/FEFO/TTL。
-    本版只覆盖预占引擎（7 个端点），历史端点随期补全。
-    OMS 与交接区（P4/P5）不在本契约内。
+    ERP 库存域对外契约。P1 期初/盘点、P2 采购/收货/质检、P3 预占/FEFO/TTL、P4 出库单据化。
+    本版覆盖预占引擎（7 个端点）+ 出库单（2 个只读端点）。
+    OMS 服务契约见 contracts/oms-api.yaml；OMS↔ERP 交接经 HTTP 调用本契约端点。
   license:
     name: MIT
 
@@ -22,6 +22,8 @@ servers:
 tags:
   - name: Reservation
     description: 预占单（建/查/确认/释放/发货）
+  - name: Shipment
+    description: 出库单（发货结果单据化，P4）
   - name: Report
     description: 只读报表
 
@@ -182,19 +184,21 @@ paths:
     post:
       tags: [Reservation]
       operationId: shipReservation
-      summary: 发货（COMMITTED → SHIPPED，扣现货+解锁）
+      summary: 发货（COMMITTED → SHIPPED，扣现货+解锁，生成出库单）
       description: |
         逐行校验实物 qty_on_hand >= 行量，不足则 SHIP_QTY_SHORT；通过后锁定量与现货同减，
         落 SHIP_OUT 流水（qty_delta = lock_delta = -qty）。成本结转不在本期，cost_delta 恒为 0。
+        P4 起同事务生成出库单（shipment + shipment_line），响应带出库单号 shipmentNo；
+        一张预占只允许一张出库单（uk_ship_rsv 兜底），换幂等键重复发货 → 409 SHIPMENT_ALREADY_EXISTS。
       parameters:
         - $ref: '#/components/parameters/IdemKey'
       responses:
         '200':
-          description: 已发货
+          description: 已发货（含出库单号）
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ReservationDetail'
+                $ref: '#/components/schemas/ShipResult'
         '404':
           description: 单号不存在
           content:
@@ -202,7 +206,74 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: 状态非法（非 COMMITTED）或实物不足（SHIP_QTY_SHORT）
+          description: 状态非法（非 COMMITTED）、实物不足（SHIP_QTY_SHORT）或重复出库（SHIPMENT_ALREADY_EXISTS）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /erp/shipments:
+    get:
+      tags: [Shipment]
+      operationId: listShipments
+      summary: 出库单列表（可筛选）
+      description: 发货结果单据化。external_no 本期恒为 null（P5 真实平台单号再填）。
+      parameters:
+        - name: from
+          in: query
+          required: false
+          description: shipped_at 下界（含，字符串）
+          schema:
+            type: string
+        - name: to
+          in: query
+          required: false
+          description: shipped_at 上界（含，字符串）
+          schema:
+            type: string
+        - name: reservationNo
+          in: query
+          required: false
+          description: 按来源预占单号过滤
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 出库单头列表（按发货时间倒序）
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ShipmentHeader'
+
+  /erp/shipments/{no}:
+    parameters:
+      - name: no
+        in: path
+        required: true
+        description: 出库单号（SH + yyyyMMdd + 4 位序号）
+        schema:
+          type: string
+          pattern: '^SH\d{12}$'
+          example: SH202601010001
+    get:
+      tags: [Shipment]
+      operationId: getShipment
+      summary: 出库单详情（单头 + 行）
+      responses:
+        '200':
+          description: 出库单详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShipmentDetail'
+        '404':
+          description: 出库单不存在
           content:
             application/json:
               schema:
@@ -311,7 +382,8 @@ components:
         channel:
           type: string
           maxLength: 32
-          description: 发起方标识（OMS/手工/压测），可空
+          enum: [OMS, MANUAL, DEMO, STRESS]
+          description: 发起方标识（跨系统身份标识），白名单 OMS/MANUAL/DEMO/STRESS，可空
         ttlSeconds:
           type: integer
           format: int64
@@ -475,6 +547,120 @@ components:
         expiredAvailableQty:
           $ref: '#/components/schemas/Quantity'
 
+    ShipResult:
+      type: object
+      description: 发货响应 = 预占详情 + 出库单号（P4 新增字段，原字段未改）
+      properties:
+        id:
+          type: integer
+          format: int64
+        no:
+          type: string
+        skuId:
+          type: integer
+          format: int64
+        warehouseId:
+          type: integer
+          format: int64
+        qty:
+          $ref: '#/components/schemas/Quantity'
+        status:
+          $ref: '#/components/schemas/ReservationStatus'
+        channel:
+          type: string
+          nullable: true
+        expiresAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        committedAt:
+          type: string
+          format: date-time
+          nullable: true
+        shippedAt:
+          type: string
+          format: date-time
+          nullable: true
+        shipmentNo:
+          type: string
+          description: 本次发货生成的出库单号（SH + yyyyMMdd + 4 位）
+          example: SH202601010001
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReservationLine'
+        lockLedgerIds:
+          type: array
+          items:
+            type: integer
+            format: int64
+
+    ShipmentHeader:
+      type: object
+      description: 出库单头（列表视图）
+      properties:
+        no:
+          type: string
+          example: SH202601010001
+        reservationNo:
+          type: string
+          example: RSV202612310002
+        warehouseId:
+          type: integer
+          format: int64
+        channel:
+          type: string
+          description: 来源预占的发起方标识（OMS/MANUAL/STRESS）
+        qtyTotal:
+          $ref: '#/components/schemas/Quantity'
+        shippedAt:
+          type: string
+          format: date-time
+
+    ShipmentLine:
+      type: object
+      description: 出库行；expiryDate 为预占建单时快照（不 join batch）
+      properties:
+        seq:
+          type: integer
+        skuId:
+          type: integer
+          format: int64
+        batchId:
+          type: integer
+          format: int64
+        inventoryId:
+          type: integer
+          format: int64
+        expiryDate:
+          type: string
+          format: date
+        qty:
+          $ref: '#/components/schemas/Quantity'
+        reservationLineId:
+          type: integer
+          format: int64
+
+    ShipmentDetail:
+      description: 出库单详情 = 单头 + 行
+      allOf:
+        - $ref: '#/components/schemas/ShipmentHeader'
+        - type: object
+          properties:
+            externalNo:
+              type: string
+              nullable: true
+              description: 外部平台单号（P5 填，本期恒为 null）
+            createdAt:
+              type: string
+              format: date-time
+            lines:
+              type: array
+              items:
+                $ref: '#/components/schemas/ShipmentLine'
+
     Error:
       type: object
       required: [code, message]
@@ -493,6 +679,8 @@ components:
             - RESERVATION_NOT_FOUND
             - RESERVATION_STATUS_INVALID
             - SHIP_QTY_SHORT
+            - SHIPMENT_ALREADY_EXISTS
+            - SHIPMENT_NOT_FOUND
             - LOCK_CONFLICT_RETRY_EXHAUSTED
             - LOCK_LEDGER_INCONSISTENT
             - INTERNAL_ERROR

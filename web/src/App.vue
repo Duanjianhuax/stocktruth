@@ -14,10 +14,10 @@
       <router-link v-for="m in purchaseMenus" :key="m.path" :to="m.path" class="nav-link"
         :class="{ active: $route.path === m.path }">{{ m.label }}</router-link>
 
-      <div class="group-head oms">OMS・P4 开放</div>
-      <router-link to="/oms" class="nav-link disabled" :class="{ active: $route.path === '/oms' }">订单中心（占位）</router-link>
+      <div class="group-head oms">OMS・P4</div>
+      <router-link to="/oms" class="nav-link" :class="{ active: $route.path === '/oms' }">订单中心</router-link>
 
-      <div class="group-head bridge">交接区・P3 开放</div>
+      <div class="group-head bridge">交接区・P5 待开</div>
       <router-link to="/bridge" class="nav-link disabled" :class="{ active: $route.path === '/bridge' }">对账（占位）</router-link>
     </el-aside>
 

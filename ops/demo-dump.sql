@@ -319,8 +319,51 @@ CREATE TABLE `schema_migrations` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 /*!40000 ALTER TABLE `schema_migrations` DISABLE KEYS */;
-INSERT INTO `schema_migrations` VALUES ('V001__p1_init.sql','2026-12-31 16:38:48.494'),('V002__p2_purchase.sql','2026-12-31 16:38:48.698'),('V003__p3_reservation.sql','2026-12-31 16:38:48.797');
+INSERT INTO `schema_migrations` VALUES ('V001__p1_init.sql','2026-12-31 16:38:48.494'),('V002__p2_purchase.sql','2026-12-31 16:38:48.698'),('V003__p3_reservation.sql','2026-12-31 16:38:48.797'),('V004__p4_shipment.sql','2026-12-31 22:39:24.000');
 /*!40000 ALTER TABLE `schema_migrations` ENABLE KEYS */;
+DROP TABLE IF EXISTS `shipment`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `shipment` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `no` varchar(32) NOT NULL,
+  `reservation_no` varchar(32) NOT NULL,
+  `warehouse_id` bigint NOT NULL,
+  `channel` varchar(32) NOT NULL,
+  `external_no` varchar(64) DEFAULT NULL,
+  `qty_total` decimal(18,3) NOT NULL,
+  `shipped_at` datetime(3) NOT NULL,
+  `created_at` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_ship_no` (`no`),
+  UNIQUE KEY `uk_ship_rsv` (`reservation_no`),
+  KEY `idx_ship_wh_time` (`warehouse_id`,`shipped_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+/*!40000 ALTER TABLE `shipment` DISABLE KEYS */;
+/*!40000 ALTER TABLE `shipment` ENABLE KEYS */;
+DROP TABLE IF EXISTS `shipment_line`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `shipment_line` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `shipment_id` bigint NOT NULL,
+  `reservation_line_id` bigint NOT NULL,
+  `sku_id` bigint NOT NULL,
+  `batch_id` bigint NOT NULL,
+  `inventory_id` bigint NOT NULL,
+  `expiry_date` date NOT NULL,
+  `qty` decimal(18,3) NOT NULL,
+  `seq` int NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_shipl_resline` (`reservation_line_id`),
+  KEY `idx_shipl_ship` (`shipment_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+/*!40000 ALTER TABLE `shipment_line` DISABLE KEYS */;
+/*!40000 ALTER TABLE `shipment_line` ENABLE KEYS */;
 DROP TABLE IF EXISTS `sku`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -396,6 +439,7 @@ CREATE TABLE `supplier` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 /*!40000 ALTER TABLE `supplier` DISABLE KEYS */;
+INSERT INTO `supplier` VALUES (1,'S-HZ-01','杭州鲜果供应链','李经理 138****0001',1),(2,'S-SH-02','上海烘焙原料','王经理 139****0002',1),(3,'S-DISABLED','已停用供应商（演示停用过滤）','—',0);
 /*!40000 ALTER TABLE `supplier` ENABLE KEYS */;
 DROP TABLE IF EXISTS `warehouse`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;

@@ -53,7 +53,7 @@ class TestReservationConcurrency extends AbstractIntegrationTest {
             pool.submit(() -> {
                 try {
                     start.await();
-                    rsv.create(s.getId(), w.getId(), new BigDecimal("3"), "LOAD", 900L, "load");
+                    rsv.create(s.getId(), w.getId(), new BigDecimal("3"), "STRESS", 900L, "load");
                     success.incrementAndGet();
                 } catch (BizException e) {
                     if (!"INSUFFICIENT_AVAILABLE".equals(e.getCode())) {

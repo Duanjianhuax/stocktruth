@@ -74,7 +74,7 @@
             <span v-if="row.status === 'CREATED'" :class="{ urgent: countdown(row.expiresAt).urgent }">
               {{ countdown(row.expiresAt).text }}
             </span>
-            <span v-else class="muted">{{ row.expiresAt }}</span>
+            <span v-else class="muted">—</span>
           </template>
         </el-table-column>
         <el-table-column prop="expiresAt" label="到期时间" width="180" />

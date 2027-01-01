@@ -15,6 +15,15 @@ cron(每日) ──> demo-reset.sh ──> 用 ops/demo-dump.sql 重置演示库
 - 后端只绑 `{{APP_BIND}}`（docker 网桥网关），**不对 0.0.0.0/公网裸开**，只有 openresty 能进。
 - 前端静态产物由 Vite `npm run build` 生成后拷到 `{{WEB_ROOT}}`。
 
+## OMS 服务（P4）
+OMS 与 ERP 是同宿主上的**第二个独立服务、第二个库**（`stocktruth_oms`，不含任何库存数字）。部署要点：
+- systemd 单元 `stocktruth-oms.service`：绑 `{{OMS_BIND}}:28082`（**不绑 0.0.0.0、不发布公网端口**），库账号走 `/etc/stocktruth-oms.env`（chmod 600，不进仓库）。
+  - **取址**：openresty 是容器、OMS 是宿主进程，容器连不到宿主回环 `127.0.0.1`，故本次实绑 docker 网桥网关 `172.19.0.1:28082`（同 ERP 的 `172.19.0.1:28080` 思路）。若你的 openresty 直接跑宿主，可绑 `127.0.0.1`。
+- 与 ERP 互调走本机 HTTP：OMS 用 `--app.erp.base-url=http://{{APP_BIND}}:28080` 调 ERP；ERP 不主动调 OMS（P4 单向）。
+- 公网访问 `/oms` 经 openresty 反代（`nginx-stocktruth-oms.conf` 片段，追加到主 vhost 的 HTTPS server 里）。
+- **端口规避**：本机部署时 `127.0.0.1:28081` 被一临时进程（relaymeter）占用，故本次 OMS 实际绑 **28082**（契约/配置均按 28082）。若你的机器 28081 空闲，可按 §11 原定改回 28081，三处同改（application.yml / service / nginx 片段 / vite proxy）。
+- 演示仍只读：主 vhost 的 `if ($request_method !~ ^(GET|HEAD)$) { return 405; }` 同样覆盖 `/oms/` 的写操作，无需为 OMS 单开口子。
+
 ## 三件必须理解的事
 
 **1. `/erp/*` 为什么按 `Accept` 分流？**

@@ -8,6 +8,7 @@ import com.stocktruth.erp.inventory.InventoryMapper;
 import com.stocktruth.erp.inventory.InventoryService;
 import com.stocktruth.erp.masterdata.SkuMapper;
 import com.stocktruth.erp.masterdata.WarehouseMapper;
+import com.stocktruth.erp.shipment.ShipmentService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -38,6 +39,9 @@ public class ReservationService {
 
     private static final BigDecimal ZERO = new BigDecimal("0");
     private static final long MAX_TTL_SECONDS = 86400;
+    /** channel 白名单（P4 起作为跨系统身份标识）：OMS/ MANUAL/ DEMO/ STRESS，未知值 400。 */
+    private static final java.util.Set<String> CHANNELS =
+            java.util.Set.of("OMS", "MANUAL", "DEMO", "STRESS");
 
     private final ReservationMapper reservationMapper;
     private final ReservationLineMapper lineMapper;
@@ -46,6 +50,7 @@ public class ReservationService {
     private final InventoryService inventoryService;
     private final SkuMapper skuMapper;
     private final WarehouseMapper warehouseMapper;
+    private final ShipmentService shipmentService;
 
     @Value("${app.reservation.ttl-seconds:900}")
     private long defaultTtlSeconds;
@@ -63,8 +68,9 @@ public class ReservationService {
         if (qty == null || qty.compareTo(ZERO) <= 0) {
             throw new BizException("QTY_NEGATIVE", 400, "预占数量必须为正: " + qty);
         }
-        if (channel != null && channel.length() > 32) {
-            throw new BizException("INVALID_REQUEST", 400, "channel 超长（≤32）: " + channel);
+        if (channel != null && !CHANNELS.contains(channel)) {
+            throw new BizException("INVALID_REQUEST", 400,
+                    "channel 非法（仅 OMS/MANUAL/DEMO/STRESS）: " + channel);
         }
         long ttl = ttlSeconds == null ? defaultTtlSeconds : ttlSeconds;
         if (ttl <= 0 || ttl > MAX_TTL_SECONDS) {
@@ -186,13 +192,22 @@ public class ReservationService {
         LocalDateTime now = LocalDateTime.now();
         if (reservationMapper.shipCas(r.getId(), now) != 1) {
             String st = currentStatus(r.getId());
-            if ("SHIPPED".equals(st)) return detail(no);
+            if ("SHIPPED".equals(st)) {
+                // 已发货：一张预占只允许一张出库单（uk_ship_rsv 兜底，未及入库即转译）。
+                // 同幂等键的重放由 IdempotencyService 在进服务前回放 200，走不到这里；
+                // 走到这里 = 换幂等键对同一预占再发一次货 → 409。
+                throw new BizException("SHIPMENT_ALREADY_EXISTS", 409, "该预占已出库: " + no);
+            }
             throw new BizException("RESERVATION_STATUS_INVALID", 409, "非法发货：当前状态 " + st);
         }
         for (ReservationLine l : lines) {
             shipOne(r, l, now);
         }
-        return detail(no);
+        // 出库单据化：把这次发货固化成可查的出库单（唯一键兜底重复发货）
+        var shipment = shipmentService.createForReservation(r, lines, now);
+        Map<String, Object> d = detail(no);
+        d.put("shipmentNo", shipment.getNo());
+        return d;
     }
 
     // ---------------- 过期 ----------------

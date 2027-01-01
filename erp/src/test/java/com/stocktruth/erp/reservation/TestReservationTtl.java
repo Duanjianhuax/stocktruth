@@ -50,7 +50,7 @@ class TestReservationTtl extends AbstractIntegrationTest {
                 s.getId(), w.getId(), b.getId(), "AVAILABLE", new BigDecimal("40"), new BigDecimal("1"))));
         Long invId = invIdOf(s, w, b);
 
-        String no = (String) rsv.create(s.getId(), w.getId(), new BigDecimal("25"), "TTL", 900L, "t").get("no");
+        String no = (String) rsv.create(s.getId(), w.getId(), new BigDecimal("25"), "DEMO", 900L, "t").get("no");
         assertThat(lockedOf(invId)).isEqualByComparingTo("25");
 
         forceExpired(no);
@@ -75,8 +75,8 @@ class TestReservationTtl extends AbstractIntegrationTest {
                 s.getId(), w.getId(), b.getId(), "AVAILABLE", new BigDecimal("100"), new BigDecimal("1"))));
         Long invId = invIdOf(s, w, b);
 
-        String createdNo = (String) rsv.create(s.getId(), w.getId(), new BigDecimal("10"), "TTL", 900L, "t").get("no");
-        String committedNo = (String) rsv.create(s.getId(), w.getId(), new BigDecimal("15"), "TTL", 900L, "t").get("no");
+        String createdNo = (String) rsv.create(s.getId(), w.getId(), new BigDecimal("10"), "DEMO", 900L, "t").get("no");
+        String committedNo = (String) rsv.create(s.getId(), w.getId(), new BigDecimal("15"), "DEMO", 900L, "t").get("no");
         rsv.commit(committedNo);
         forceExpired(createdNo);
         forceExpired(committedNo);

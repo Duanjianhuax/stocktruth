@@ -1,8 +1,8 @@
 <template>
   <div class="placeholder">
     <ZoneBadge zone="bridge" domain="对接域" note="ERP↔OMS 对账 · 差异归因" />
-    <div class="big">P3 开放</div>
-    <p class="hint">这里将来放对接与对账（真实 HTTP、日终三单对齐、差异逐笔归因）。P1 阶段仅占位。</p>
+    <div class="big">P5 开放</div>
+    <p class="hint">P5 开放 · 日终三方对齐（OMS 订单 / ERP 出库 / 平台账单）。P4 阶段仅占位。</p>
   </div>
 </template>
 

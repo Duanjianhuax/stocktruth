@@ -20,6 +20,7 @@ public abstract class AbstractIntegrationTest {
     @BeforeEach
     void cleanTables() {
         for (String t : new String[]{
+                "shipment_line", "shipment",
                 "reservation_line", "reservation",
                 "idempotency", "receipt_line", "receipt", "asn_line", "asn",
                 "purchase_order_line", "purchase_order",

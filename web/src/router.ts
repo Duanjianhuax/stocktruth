@@ -10,7 +10,7 @@ import RequisitionView from './modules/erp/RequisitionView.vue'
 import PurchaseOrderView from './modules/erp/PurchaseOrderView.vue'
 import ReceiptView from './modules/erp/ReceiptView.vue'
 import ReservationView from './modules/erp/ReservationView.vue'
-import OmsPlaceholder from './modules/oms/OmsPlaceholder.vue'
+import OmsView from './modules/oms/OmsView.vue'
 import BridgePlaceholder from './modules/bridge/BridgePlaceholder.vue'
 
 export const router = createRouter({
@@ -27,7 +27,7 @@ export const router = createRouter({
     { path: '/erp/purchase-orders', component: PurchaseOrderView, meta: { title: '采购订单' } },
     { path: '/erp/receipts', component: ReceiptView, meta: { title: '收货质检' } },
     { path: '/erp/reservations', component: ReservationView, meta: { title: '预占' } },
-    { path: '/oms', component: OmsPlaceholder, meta: { title: 'OMS' } },
+    { path: '/oms', component: OmsView, meta: { title: 'OMS 订单池' } },
     { path: '/bridge', component: BridgePlaceholder, meta: { title: '交接区' } }
   ]
 })

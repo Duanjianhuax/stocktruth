@@ -1,0 +1,27 @@
+server:
+  port: 28082
+
+spring:
+  application:
+    name: stocktruth-oms
+  # 铁律：OMS 只有这一套 datasource，指向 stocktruth_oms。绝不配第二套指向 ERP 库。
+  datasource:
+    url: jdbc:mysql://127.0.0.1:3306/stocktruth_oms?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&characterEncoding=utf8
+    username: ${SPRING_DATASOURCE_USERNAME:root}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  jackson:
+    default-property-inclusion: non_null
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      id-type: auto
+
+# ERP 唯一出口（HTTP）。OMS 不碰 ERP 库。
+app:
+  erp:
+    base-url: ${ERP_BASE_URL:http://172.19.0.1:28080}
+    timeout-ms: 3000

@@ -20,13 +20,13 @@
       <el-form-item label="编码"><el-input v-model="form.code" style="width:150px" /></el-form-item>
       <el-form-item label="名称"><el-input v-model="form.name" style="width:220px" /></el-form-item>
       <el-form-item label="联系人"><el-input v-model="form.contact" style="width:150px" /></el-form-item>
-      <el-form-item><el-button type="primary" @click="add">提交</el-button></el-form-item>
+      <el-form-item><span :title="isReadonly ? '演示环境只读' : ''"><el-button type="primary" :disabled="isReadonly" @click="add">提交</el-button></span></el-form-item>
     </el-form>
   </div>
 </template>
 
 <script lang="ts">
-import http, { notifyError } from '../../shared/http'
+import http, { isReadonly, notifyError } from '../../shared/http'
 import ZoneBadge from '../../shared/ZoneBadge.vue'
 import { ElMessage } from 'element-plus'
 
@@ -34,6 +34,9 @@ export default {
   components: { ZoneBadge },
   data() {
     return { list: [] as any[], form: { code: '', name: '', contact: '' } }
+  },
+  computed: {
+    isReadonly(): boolean { return isReadonly.value }
   },
   methods: {
     async load() { this.list = await http.get('/erp/suppliers') },

@@ -56,7 +56,7 @@ class TestReservationStateMachine extends AbstractIntegrationTest {
         inv.opening("seed", List.of(new OpeningLine(
                 s.getId(), w.getId(), b.getId(), "AVAILABLE", new BigDecimal("100"), new BigDecimal("1"))));
         Long invId = invIdOf(s, w, b);
-        String no = (String) rsv.create(s.getId(), w.getId(), new BigDecimal(qty), "SM", 900L, "t").get("no");
+        String no = (String) rsv.create(s.getId(), w.getId(), new BigDecimal(qty), "MANUAL", 900L, "t").get("no");
         return new Seeded(no, invId);
     }
 
@@ -135,12 +135,12 @@ class TestReservationStateMachine extends AbstractIntegrationTest {
         inv.opening("seed", List.of(new OpeningLine(
                 s.getId(), w.getId(), b.getId(), "AVAILABLE", new BigDecimal("100"), new BigDecimal("1"))));
         Long invId = invIdOf(s, w, b);
-        var req = new ReservationController.CreateReq(s.getId(), w.getId(), new BigDecimal("12"), "IDEM", 900L);
+        var req = new ReservationController.CreateReq(s.getId(), w.getId(), new BigDecimal("12"), "MANUAL", 900L);
 
         Map<String, Object> first = (Map<String, Object>) toMap(idem.execute("RESERVATION_CREATE", "idem-1", req,
-                () -> rsv.create(s.getId(), w.getId(), new BigDecimal("12"), "IDEM", 900L, "t")));
+                () -> rsv.create(s.getId(), w.getId(), new BigDecimal("12"), "MANUAL", 900L, "t")));
         Map<String, Object> replay = (Map<String, Object>) toMap(idem.execute("RESERVATION_CREATE", "idem-1", req,
-                () -> rsv.create(s.getId(), w.getId(), new BigDecimal("12"), "IDEM", 900L, "t")));
+                () -> rsv.create(s.getId(), w.getId(), new BigDecimal("12"), "MANUAL", 900L, "t")));
 
         assertThat(replay.get("no")).as("重放同一单号").isEqualTo(first.get("no"));
         assertThat(lockedOf(invId)).as("只锁一次（+12），不是 +24").isEqualByComparingTo("12");

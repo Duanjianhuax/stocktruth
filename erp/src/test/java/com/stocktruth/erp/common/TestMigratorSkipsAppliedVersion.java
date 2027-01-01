@@ -15,24 +15,21 @@ class TestMigratorSkipsAppliedVersion {
 
     @Test
     void skipsAppliedVersion() {
-        // 启动时已跑过；此时 schema_migrations 应有且只有 V001/V002/V003（P3 增量）
+        // 启动时已跑过；P4 后 schema_migrations 应有且只有 V001/V002/V003/V004
         Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM schema_migrations", Integer.class);
-        assertThat(count).isEqualTo(3);
-        Integer v1 = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM schema_migrations WHERE version='V001__p1_init.sql'", Integer.class);
-        Integer v2 = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM schema_migrations WHERE version='V002__p2_purchase.sql'", Integer.class);
-        Integer v3 = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM schema_migrations WHERE version='V003__p3_reservation.sql'", Integer.class);
-        assertThat(v1).isEqualTo(1);
-        assertThat(v2).isEqualTo(1);
-        assertThat(v3).isEqualTo(1);
+        assertThat(count).isEqualTo(4);
+        for (String v : new String[]{"V001__p1_init.sql", "V002__p2_purchase.sql",
+                "V003__p3_reservation.sql", "V004__p4_shipment.sql"}) {
+            Integer hit = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM schema_migrations WHERE version=?", Integer.class, v);
+            assertThat(hit).as(v).isEqualTo(1);
+        }
 
-        // 再跑一次迁移：应完全跳过，DDL 执行数 = 0
+        // 再跑一次迁移：应完全跳过，DDL 执行数 = 0（V004 已 applied，不重跑）
         migrator.migrate();
         assertThat(migrator.getStatementsExecutedLastRun()).isZero();
 
         Integer countAfter = jdbc.queryForObject("SELECT COUNT(*) FROM schema_migrations", Integer.class);
-        assertThat(countAfter).isEqualTo(3);
+        assertThat(countAfter).isEqualTo(4);
     }
 }

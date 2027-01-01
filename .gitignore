@@ -1,5 +1,6 @@
 # 构建产物
 erp/target/
+oms/target/
 web/node_modules/
 web/dist/
 

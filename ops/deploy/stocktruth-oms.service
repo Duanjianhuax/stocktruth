@@ -1,0 +1,35 @@
+# stocktruth OMS 服务 systemd 单元模板
+# 占位符：
+#   {{APP_DIR}}    —— OMS jar 与日志所在目录
+#   {{DB_NAME}}    —— OMS 独立库名（stocktruth_oms）
+#   {{DB_URL_OPTS}}—— JDBC 参数，如 useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&characterEncoding=utf8
+#   {{ERP_BASE}}   —— ERP 后端地址（本机互调，如 http://172.19.0.1:28080）
+#   {{OMS_BIND}}   —— OMS 监听地址（默认 127.0.0.1；若 openresty 是容器，需绑 docker 网桥网关 172.19.0.1）
+# 密钥纪律：OMS 同样是独立 MySQL 账号，账号/密码走 systemd EnvironmentFile（chmod 600，不进仓库），
+# 实际文件示例 /etc/stocktruth-oms.env 内容：SPRING_DATASOURCE_USERNAME=... / SPRING_DATASOURCE_PASSWORD=...
+# 这是「OMS 用的」ERP 地址环境变量 ERP_BASE_URL 也在同一 env 文件注入。
+# 铁律：OMS 不绑 0.0.0.0、不对公网裸开；公网只经 openresty /oms/ 反代（写方法照旧 405）。
+#   绑 127.0.0.1 时容器内的 openresty 够不着（容器连不到宿主回环），此时绑 docker 网桥网关 {{OMS_BIND}}=172.19.0.1。
+# 安装：cp 到 /etc/systemd/system/stocktruth-oms.service，替换占位符，systemctl daemon-reload && systemctl enable --now。
+
+[Unit]
+Description=stocktruth OMS service (demo, {{OMS_BIND}}:28082, db {{DB_NAME}})
+After=network.target docker.service stocktruth-erp.service
+Wants=docker.service stocktruth-erp.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory={{APP_DIR}}
+EnvironmentFile=/etc/stocktruth-oms.env
+ExecStart=/usr/bin/java -Xms192m -Xmx512m -jar {{APP_DIR}}/oms.jar \
+  --server.address={{OMS_BIND}} --server.port=28082 \
+  --spring.datasource.url=jdbc:mysql://127.0.0.1:3306/{{DB_NAME}}?{{DB_URL_OPTS}} \
+  --app.erp.base-url={{ERP_BASE}}
+Restart=on-failure
+RestartSec=5
+StandardOutput=append:{{APP_DIR}}/oms.log
+StandardError=append:{{APP_DIR}}/oms.log
+
+[Install]
+WantedBy=multi-user.target

@@ -45,7 +45,7 @@ class TestReservationFefo extends AbstractIntegrationTest {
                 new OpeningLine(s.getId(), w.getId(), a.getId(), "AVAILABLE", new BigDecimal("50"), new BigDecimal("1")),
                 new OpeningLine(s.getId(), w.getId(), b.getId(), "AVAILABLE", new BigDecimal("50"), new BigDecimal("1"))));
 
-        Map<String, Object> created = rsv.create(s.getId(), w.getId(), new BigDecimal("70"), "TEST", 900L, "tester");
+        Map<String, Object> created = rsv.create(s.getId(), w.getId(), new BigDecimal("70"), "DEMO", 900L, "tester");
         String no = (String) created.get("no");
 
         Long firstBatch = jdbc.queryForObject(
@@ -87,7 +87,7 @@ class TestReservationFefo extends AbstractIntegrationTest {
         inv.opening("seed", List.of(new OpeningLine(
                 s.getId(), w.getId(), b.getId(), "AVAILABLE", new BigDecimal("60"), new BigDecimal("1"))));
 
-        assertThatThrownBy(() -> rsv.create(s.getId(), w.getId(), new BigDecimal("100"), "TEST", 900L, "tester"))
+        assertThatThrownBy(() -> rsv.create(s.getId(), w.getId(), new BigDecimal("100"), "DEMO", 900L, "tester"))
                 .isInstanceOf(BizException.class)
                 .satisfies(e -> assertThat(((BizException) e).getCode()).isEqualTo("INSUFFICIENT_AVAILABLE"));
 
@@ -116,7 +116,7 @@ class TestReservationFefo extends AbstractIntegrationTest {
         assertThat(plan.get("shortage")).isEqualTo(new BigDecimal("10"));
         assertThat((BigDecimal) plan.get("expiredAvailableQty")).as("过期可用必须显式报出").isEqualByComparingTo("30");
 
-        assertThatThrownBy(() -> rsv.create(s.getId(), w.getId(), new BigDecimal("10"), "TEST", 900L, "tester"))
+        assertThatThrownBy(() -> rsv.create(s.getId(), w.getId(), new BigDecimal("10"), "DEMO", 900L, "tester"))
                 .isInstanceOf(BizException.class)
                 .satisfies(e -> assertThat(((BizException) e).getCode()).isEqualTo("INSUFFICIENT_AVAILABLE"));
     }

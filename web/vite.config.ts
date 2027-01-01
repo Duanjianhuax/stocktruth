@@ -16,6 +16,15 @@ export default defineConfig({
           const accept = req.headers.accept || ''
           if (accept.includes('text/html')) return req.url
         }
+      },
+      '/oms': {
+        target: 'http://127.0.0.1:28082',
+        changeOrigin: true,
+        // 同 /erp：页面路由 /oms 与接口 /oms/** 同前缀，导航交 SPA，XHR 才走后端
+        bypass(req) {
+          const accept = req.headers.accept || ''
+          if (accept.includes('text/html')) return req.url
+        }
       }
     }
   }
